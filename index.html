@@ -1,0 +1,706 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="robots" content="noindex,nofollow">
+<title>Cigar Journal — prototype</title>
+<style>
+:root{
+  --paper:#f6f3ea; --card:#fffdf7; --ink:#1d2a78; --text:#22231f; --muted:#6d6a5f;
+  --rule:#b9b4a3; --dot:#d9d4c3; --warn:#9a3412; --ok:#256c3a; --tap:44px;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--text);
+  font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;
+  background-image:radial-gradient(var(--dot) 1px,transparent 1px);background-size:14px 14px}
+#app{max-width:780px;margin:0 auto;padding:12px 16px 80px}
+header.top{display:flex;align-items:center;gap:10px;margin:4px 0 12px}
+header.top h1{font-size:20px;margin:0;color:var(--ink);flex:1}
+.tag{display:inline-block;font-size:11px;letter-spacing:.04em;text-transform:uppercase;
+  border:1px solid var(--rule);border-radius:3px;padding:1px 5px;color:var(--muted);background:var(--card);white-space:nowrap}
+.tag.open{color:var(--warn);border-color:var(--warn)}
+button{font:inherit;color:var(--ink);background:var(--card);border:1.5px solid var(--ink);border-radius:6px;
+  min-height:var(--tap);min-width:var(--tap);padding:6px 14px;cursor:pointer}
+button.primary{background:var(--ink);color:#fff}
+button.quiet{border-color:var(--rule);color:var(--text)}
+button.danger{border-color:var(--warn);color:var(--warn)}
+button.small{padding:2px 10px;font-size:14px}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #7c8cf0;outline-offset:1px}
+.card{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px;margin:0 0 12px}
+.warn{background:#fff3e6;border:1px solid var(--warn);color:var(--warn);border-radius:6px;padding:8px 10px;margin:0 0 12px;font-size:14px}
+.warn button{margin:6px 6px 0 0}
+.bad input{border-bottom-color:var(--warn);color:var(--warn)}
+h2{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink);margin:0 0 8px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 14px}
+.span2{grid-column:span 2}
+.cell{min-width:0}
+.cell>label,.cap{display:block;font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);margin-top:2px}
+input,textarea{font:inherit;color:var(--ink);background:transparent;border:0;border-bottom:1.5px solid var(--ink);
+  border-radius:0;width:100%;min-width:0;padding:6px 2px;min-height:var(--tap)}
+textarea.cm{display:block;resize:none;overflow:hidden;line-height:1.3;padding-top:11px}
+textarea:not(.cm){border:1.5px solid var(--rule);border-radius:4px;padding:8px;min-height:92px;resize:vertical;background:var(--card)}
+input::placeholder,textarea::placeholder{color:#a7a394}
+.inline{display:flex;gap:8px;align-items:flex-end}
+.inline>*{min-width:0}
+.inline .x{flex:0 0 auto;color:var(--muted);padding-bottom:8px}
+.tl{flex:0 0 2.6em;font-size:11px;letter-spacing:.05em;text-transform:uppercase;padding-bottom:12px}
+.w3{flex:0 0 3.6em}.w4{flex:0 0 4.6em}.w5{flex:0 0 5.4em}.grow{flex:1 1 0}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:0}
+.two>div{padding:0 12px}.two>div:first-child{padding-left:0;border-right:1.5px solid var(--ink)}.two>div:last-child{padding-right:0}
+.boxrow{display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap}
+.pairbox{flex:1 1 260px;border:1.5px solid var(--ink);border-radius:2px;padding:8px}
+.pair{display:flex;gap:6px;align-items:center;margin-bottom:6px}
+.tick{flex:0 0 var(--tap);padding:0;font-size:18px;border-color:var(--rule);color:transparent}
+.tick.on{color:var(--ok);border-color:var(--ok)}
+.buy{flex:0 0 auto}
+.buyboxes{display:flex}
+.bx{border-radius:0;min-width:56px;margin-left:-1.5px;position:relative;background:var(--card)}
+.buyboxes .bx:first-child{margin-left:0}
+.on.bx,.sbox.on{background-image:linear-gradient(to bottom right,transparent 47.5%,var(--ink) 48.5%,var(--ink) 51.5%,transparent 52.5%)}
+.line{display:grid;grid-template-columns:7.2em 5.4em minmax(0,1fr);gap:8px;align-items:end;padding:4px 0;border-bottom:1px dotted var(--rule)}
+.line .lab{color:var(--ink);font-weight:600;font-size:14px;padding-bottom:8px}
+.frac{display:flex;align-items:flex-end;gap:2px}
+.frac input{text-align:center;font-weight:600}
+.frac span{padding-bottom:8px;color:var(--ink);white-space:nowrap}
+
+.str{display:flex;align-items:stretch;flex-wrap:nowrap}
+.sbox{flex:1 1 0;border-radius:0;padding:4px 2px;font-size:13px;min-width:0;margin-left:-1.5px;min-height:48px;position:relative}
+.str .sbox:first-child{margin-left:0}
+.str{padding-top:12px}
+.sbox.half::before{content:"";position:absolute;top:0;bottom:0;right:-17px;width:34px;z-index:1;pointer-events:none;
+  background:linear-gradient(to bottom right,transparent 46%,var(--ink) 47.5%,var(--ink) 52.5%,transparent 54%)}
+.sbox.half::after{content:"+";position:absolute;top:-12px;right:-11px;width:22px;height:22px;line-height:20px;border-radius:11px;
+  background:var(--ink);color:#fff;font-weight:700;font-size:14px;text-align:center;z-index:2;pointer-events:none}
+.barmsg{color:var(--warn);font-weight:600}
+.totalrow{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:12px}
+.total{border:2px solid var(--ink);padding:6px 16px;font-size:22px;font-weight:700;color:var(--ink);background:var(--card)}
+.hint{font-size:13px;color:var(--muted)}
+.bar{position:sticky;bottom:0;background:rgba(246,243,234,.96);border-top:1px solid var(--rule);
+  margin:16px -16px -80px;padding:10px 16px calc(10px + env(safe-area-inset-bottom));display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.bar .sp{flex:1}
+table{border-collapse:collapse;width:100%;font-size:14px;background:var(--card)}
+.scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:6px}
+th,td{border-bottom:1px solid var(--rule);border-right:1px solid var(--rule);padding:8px 6px;text-align:left;vertical-align:top}
+th:last-child,td:last-child{border-right:0}
+th{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:600;white-space:nowrap}
+td.n,th.n{text-align:right;white-space:nowrap}
+td.c{color:var(--ink);font-weight:600;min-width:11em}
+tr.row{cursor:pointer}
+tr.row:hover td{background:#f1eedf}
+td.c button{all:unset;cursor:pointer;color:var(--ink);font-weight:600}
+td.c button:focus-visible{outline:3px solid #7c8cf0}
+.ro .v{color:var(--ink);border-bottom:1.5px solid var(--ink);min-height:30px;padding:4px 2px;overflow-wrap:anywhere}
+.ro p{margin:0 0 6px;white-space:pre-wrap;color:var(--ink);overflow-wrap:anywhere}
+.ro button:disabled{opacity:1;cursor:default;color:var(--ink)}
+.ro .line{grid-template-columns:7.2em 3.6em minmax(0,1fr);align-items:baseline}
+.ro .line .lab{padding-bottom:0}
+.ro .sc{color:var(--ink);font-weight:700}
+@media (max-width:560px){
+  .grid3{grid-template-columns:1fr}
+  .span2{grid-column:auto}
+  .two{grid-template-columns:1fr}
+  .two>div{padding:0}.two>div:first-child{border-right:0;border-bottom:1.5px solid var(--ink);padding-bottom:10px;margin-bottom:10px}
+  .line{grid-template-columns:5.4em minmax(0,1fr)}
+  .line .lab{grid-column:1 / -1;padding-bottom:0}
+  .ro .line{grid-template-columns:3.6em minmax(0,1fr)}
+  .sbox{font-size:12px}
+  .bar .sp{display:none}
+  .bar{justify-content:space-between}
+  .bar #saved{flex-basis:100%;order:-1}
+}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+(function(){
+'use strict';
+/* Cigar Journal prototype (PRD v0.3.1, stage 1).
+   One file, no network, data in this browser's local storage only.
+   Scope: log a smoke on the Format A page in the keeper's order and labels, and a session log shaped like his index.
+
+   Storage rules (the journal must never be overwritten by accident):
+   - The sample entry is seeded only when the storage key is absent.
+   - Saved data that cannot be read is left untouched and nothing is written until the user chooses to start again.
+   - One tab writes. Before every write the tab checks that storage still holds exactly what it last read or wrote.
+     If it does not (another tab or window saved something), this tab stops saving for good and asks to be reloaded.
+     There is no merging and no queue: the journal in memory is the whole truth for the tab that is allowed to write. */
+
+const KEY = 'cigarJournal.proto.v1';
+
+const TPL = { A: {
+  name: 'Format A', offset: 10, max: 100,
+  lines: [['Appearance',10],['Cold / Aroma',10],['1/3',15],['2/3',15],['3/3',15],
+          ['Construction',10],['Burn / Ash',10],['Draw / Smoke',10],['Impression',15]],
+  strength: ['Mild','Mellow','Med','Med-Bold','Bold']
+}};
+const TEXT = ['brand','line','vitola','length','ring','wrapper','binder','filler','country','factory','rh','cut','stored',
+  'shop','place','cost','currency','eqCost','eqCurrency','rrp','date','start','end','notes','memory'];
+const STRENGTHS = [1,1.5,2,2.5,3,3.5,4,4.5,5];
+
+// Country codes seen in his index, matched exactly. Anything else shows its first two letters.
+const CODES = new Map([['nic','N'],['nicaragua','N'],['hon','H'],['honduras','H'],['cub','C'],['cuba','C'],
+  ['per','P'],['peru','P'],['dr','DR'],['dom','DR'],['dom rep','DR'],['dominican republic','DR']]);
+
+let store = { v: 1, sessions: [], seeded: true, lastNo: 0 };
+let mode = 'ok';            // 'ok' | 'nostorage' | 'unreadable' | 'stale'
+let dirty = false;          // the last write failed; memory is ahead of storage
+let volatile = false;       // something was entered while the browser refused storage altogether
+let lastRaw = null;         // the exact text this tab last read from or wrote to storage (null: nothing stored yet)
+let note = '';              // one-off message for the banner
+let barMsg = '';            // one-off message beside the Finish button
+let view = 'list', curId = null, filter = '', confirmDel = false, savedAt = '', strMsg = '';
+
+const app = document.getElementById('app');
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad = n => String(n).padStart(2, '0');
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+function today(){ const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate()); }
+function nowHM(){ const d = new Date(); return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+
+function blank(){
+  const s = { id: uid(), no: null, template: 'A', status: 'open', createdAt: Date.now(), updatedAt: Date.now(), sample: false };
+  TEXT.forEach(f => { s[f] = ''; });
+  s.date = today();
+  s.online = [{score:'', source:'', year:''}];
+  s.pairings = [{text:'', mark:false}];
+  s.buy = {Y:false, N:false, Box:false};
+  s.scores = TPL.A.lines.map(() => ({v:'', c:''}));
+  s.strength = [];
+  return s;
+}
+
+function sample(){
+  const s = blank();
+  Object.assign(s, { sample: true, status: 'done',
+    brand:'Tatuaje', line:'Cabaiguan', vitola:'Robusto Extra', length:'5 1/4', ring:'50',
+    wrapper:'Ecu. Ct Shade', binder:'Nic. (Habano seed)', filler:'Nic. (Habano seed)',
+    country:'Nic.', factory:'MF Factory, Estelí', rh:'', cut:'Straight', stored:'3 days',
+    shop:'HHLC', place:'', cost:'8.99', currency:'USD',
+    date:'2026-09-05', start:'13:20', end:'14:25',
+    online:[{score:'88', source:'HW', year:''}],
+    notes:'"Aged" fillers do taste like they have a couple of years on them. Balanced, mellow, mature.',
+    memory:'',
+    pairings:[{text:'Chai latte', mark:true}],
+    buy:{Y:true, N:false, Box:true},
+    strength:[2.5] });
+  const sc = [[9,'Immaculate Ct shade. Light tan, no veins, great 3-cap, shape.'],
+    [9,'Fresh hay / barnyard, mild cocoa + vanilla bean. Some woody notes.'],
+    [15,'Buttery-smooth + creamy cedar, mild toasted nut, baking spice. Sweet.'],
+    [15,'Toasted nut becomes defined cashew / peanut. Charred cedar, some vanilla.'],
+    [14,'Slight cayenne on lips. Mesquite, charred cedar lingers on palate. Long finish.'],
+    [9,'Great wrap, roll, shape, 3-cap, med-pack.'],
+    [9,'Strong, stacking ash. Solid burn line throughout.'],
+    [10,'Perfect draw tension, great smoke output.'],
+    [14,'Perfect morning smoke with a coffee.']];
+  s.scores = sc.map(([v,c]) => ({v:String(v), c}));
+  return s;
+}
+
+/* ---------- storage ---------- */
+// Turn a stored entry into a complete one. Missing fields get defaults and unknown fields are kept.
+// A field that is present but has the wrong shape is NOT repaired: the function returns null, the whole
+// journal is then treated as unreadable, and nothing is written over it.
+function keep(o){ const c = {}; Object.keys(o).forEach(k => { if (k !== '__proto__') c[k] = o[k]; }); return c; }
+function normSession(x){
+  const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
+  if (!isObj(x)) return null;
+  let bad = false;
+  const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k) && o[k] !== undefined;   // present, even if null: null then fails the shape checks
+  const str = (o, k) => { if (!has(o, k)) return ''; const v = o[k]; if (typeof v === 'string') return v; if (typeof v === 'number' && isFinite(v)) return String(v); bad = true; return ''; };
+  const num = (o, k, d) => { if (!has(o, k)) return d; if (typeof o[k] === 'number' && isFinite(o[k])) return o[k]; bad = true; return d; };
+  const bool = (o, k) => { if (!has(o, k)) return false; if (typeof o[k] === 'boolean') return o[k]; bad = true; return false; };
+  const list = k => { if (!has(x, k)) return []; if (Array.isArray(x[k]) && x[k].every(isObj)) return x[k]; bad = true; return []; };
+  const s = keep(x);
+  TEXT.forEach(f => { s[f] = str(x, f); });
+  s.id = has(x, 'id') ? (typeof x.id === 'string' ? x.id : (bad = true, '')) : '';   // a missing id is filled in by normStore, the same way every time
+  s.no = null;
+  if (has(x, 'no')) { if (Number.isSafeInteger(x.no) && x.no > 0) s.no = x.no; else bad = true; }
+  if (has(x, 'template') && x.template !== 'A') bad = true;
+  s.template = 'A';
+  if (has(x, 'status') && x.status !== 'open' && x.status !== 'done') bad = true;
+  s.status = x.status === 'done' ? 'done' : 'open';
+  s.createdAt = num(x, 'createdAt', 0);                  // fixed defaults, so reading the same data twice gives the same result
+  s.updatedAt = num(x, 'updatedAt', s.createdAt);
+  s.sample = bool(x, 'sample');
+  s.online = list('online').map(o => Object.assign(keep(o), { score: str(o, 'score'), source: str(o, 'source'), year: str(o, 'year') }));
+  if (!s.online.length) s.online = [{score:'', source:'', year:''}];
+  s.pairings = list('pairings').map(p => Object.assign(keep(p), { text: str(p, 'text'), mark: bool(p, 'mark') }));
+  if (!s.pairings.length) s.pairings = [{text:'', mark:false}];
+  let b = {};
+  if (has(x, 'buy')) { if (isObj(x.buy)) b = x.buy; else bad = true; }
+  s.buy = Object.assign(keep(b), { Y: bool(b, 'Y'), N: bool(b, 'N'), Box: bool(b, 'Box') });
+  const sc = list('scores');
+  if (sc.length > TPL.A.lines.length) bad = true;        // more rows than the page has: not ours to trim
+  s.scores = TPL.A.lines.map((_, i) => { const r = sc[i] || {}; return Object.assign(keep(r), { v: str(r, 'v'), c: str(r, 'c') }); });
+  s.strength = [];
+  if (has(x, 'strength')) {
+    const st = x.strength;
+    if (Array.isArray(st) && st.length <= 2 && st.every(v => STRENGTHS.includes(v)) && new Set(st).size === st.length) s.strength = st.slice().sort((p, q) => p - q);
+    else bad = true;
+  }
+  return bad ? null : s;
+}
+// Numbers are never reused: lastNo remembers the highest ever given, even after that entry is deleted.
+function highNo(d){ return d.sessions.reduce((m, s) => Math.max(m, s.no || 0), Number.isInteger(d.lastNo) && d.lastNo > 0 ? d.lastNo : 0); }
+function nextNo(d){ d.lastNo = highNo(d) + 1; return d.lastNo; }
+function sortKey(s){ return (s.date || '') + ' ' + (s.start || ''); }
+function normStore(d){
+  if (!d || typeof d !== 'object' || Array.isArray(d) || !Array.isArray(d.sessions)) return null;
+  const own = k => Object.prototype.hasOwnProperty.call(d, k) && d[k] !== undefined;
+  if (own('v') && d.v !== 1) return null;                         // written by something newer or different: leave it alone
+  if (own('lastNo') && !(Number.isSafeInteger(d.lastNo) && d.lastNo >= 0)) return null;
+  if (own('seeded') && typeof d.seeded !== 'boolean') return null;
+  const out = keep(d), seen = new Set();
+  const reserved = new Set(d.sessions.map(x => (x && typeof x.id === 'string') ? x.id : '').filter(Boolean));
+  out.v = 1; out.seeded = true; out.sessions = [];
+  for (let i = 0; i < d.sessions.length; i++) {
+    const s = normSession(d.sessions[i]); if (!s) return null;   // not a well-formed entry: treat the whole store as unreadable, do not drop or repair it
+    if (!s.id || seen.has(s.id)) {                                // missing or repeated id: make one from the position, never one already in use
+      let c = (s.id || 'legacy') + '~' + i;
+      while (reserved.has(c) || seen.has(c)) c += '~';
+      s.id = c;
+    }
+    seen.add(s.id); out.sessions.push(s);
+  }
+  // Entries saved before numbering existed get their numbers once, in smoking order.
+  out.sessions.filter(s => s.no == null).sort((a, b) => sortKey(a).localeCompare(sortKey(b)) || a.createdAt - b.createdAt)
+    .forEach(s => { s.no = nextNo(out); });
+  out.lastNo = highNo(out);
+  return out;
+}
+function readStore(){
+  let raw;
+  try { raw = localStorage.getItem(KEY); } catch (e) { return { state: 'nostorage' }; }
+  if (raw === null) return { state: 'absent', raw: null };
+  try { const d = normStore(JSON.parse(raw)); if (d) return { state: 'ok', raw, data: d }; } catch (e) {}
+  return { state: 'unreadable', raw };
+}
+function load(){
+  const r = readStore();
+  if (r.state === 'ok') { store = r.data; lastRaw = r.raw; return; }
+  if (r.state === 'unreadable') { mode = 'unreadable'; return; }
+  if (r.state === 'nostorage') mode = 'nostorage';
+  const smp = sample(); smp.no = nextNo(store); store.sessions.push(smp);   // shown either way; written only when the key was absent
+  if (r.state === 'absent') { lastRaw = null; save(); }
+}
+// The only place that writes the journal. Returns true only when storage now holds what is in memory.
+function save(){
+  if (mode === 'unreadable' || mode === 'stale') return false;
+  if (mode === 'nostorage') { volatile = true; return true; }      // nothing can be kept; the banner says so
+  let now;
+  try { now = localStorage.getItem(KEY); } catch (e) { dirty = true; paint(); return false; }
+  if (now !== lastRaw) { lostEdit = true; goStale(); return false; }   // someone else saved since this tab last looked: never write over it
+  const raw = JSON.stringify(store);
+  try { localStorage.setItem(KEY, raw); } catch (e) { dirty = true; paint(); return false; }
+  lastRaw = raw; dirty = false; savedAt = nowHM(); paint();
+  return true;
+}
+function touch(s){ s.updatedAt = Date.now(); return save(); }
+let staleShown = false, lostEdit = false;
+function goStale(){ mode = 'stale'; }                 // callers finish undoing their own change first; settle() then draws the screen
+function settle(){
+  if (mode !== 'stale' || staleShown) return;
+  staleShown = true; render(false);
+  const r = app.querySelector('[data-act="reload"]'); if (r) r.focus();
+}
+// Another tab or window touched storage.
+function external(){
+  if (mode !== 'ok') return;
+  let now; try { now = localStorage.getItem(KEY); } catch (e) { return; }
+  if (now !== lastRaw) { goStale(); settle(); }
+}
+function savedText(){
+  if (mode !== 'ok' || dirty) return 'NOT saved';
+  return savedAt ? 'Saved ' + savedAt : 'Saves as you type';
+}
+const cur = () => store.sessions.find(s => s.id === curId) || null;
+
+/* ---------- derived values ---------- */
+function durMin(s){
+  const ok = t => /^([01]\d|2[0-3]):[0-5]\d$/.test(t || '');
+  if (!ok(s.start) || !ok(s.end)) return null;
+  const [a,b] = s.start.split(':').map(Number), [c,d] = s.end.split(':').map(Number);
+  let m = (c*60 + d) - (a*60 + b); if (m < 0) m += 1440; return m;
+}
+function durText(m){
+  if (m == null) return '';
+  const h = Math.floor(m/60), r = m % 60;
+  return [h ? h + ' hr' : '', (r || !h) ? r + ' min' : ''].filter(Boolean).join(' ');
+}
+// A score is valid from 0 to the line's maximum, in whole or half points.
+function lineBad(s, i){
+  const v = s.scores[i].v.trim(); if (v === '') return false;
+  if (!/^\d{1,3}(\.[05]0*)?$/.test(v)) return true;      // whole or half points, judged on the text as typed
+  const n = Number(v); return !isFinite(n) || n < 0 || n > TPL[s.template].lines[i][1] || !Number.isInteger(n * 2);
+}
+function scoreState(s){
+  const t = TPL[s.template]; let sum = 0, filled = 0, bad = 0;
+  s.scores.forEach((x, i) => { if (x.v.trim() === '') return; if (lineBad(s, i)) { bad++; return; } sum += Number(x.v); filled++; });
+  const complete = filled === t.lines.length && bad === 0;
+  return { filled, bad, complete, total: complete ? sum - t.offset : null };
+}
+function totalText(s){ const st = scoreState(s); return (st.complete ? st.total : '—') + ' / ' + TPL[s.template].max; }
+function totalHint(s){
+  const st = scoreState(s), n = TPL[s.template].lines.length;
+  if (st.bad) return st.bad + (st.bad > 1 ? ' scores need' : ' score needs') + ' checking: 0 to the line\'s maximum, halves allowed';
+  if (!st.complete) return st.filled + ' of ' + n + ' lines scored';
+  return 'Nine lines added, minus ' + TPL[s.template].offset;
+}
+function rhBad(s){
+  const v = (s.rh || '').trim(); if (!v) return false;
+  return !/^\d{1,3}(\.\d)?%?$/.test(v) || parseFloat(v) > 100;
+}
+const rhText = s => (s.rh || '').trim() ? s.rh.trim().replace(/%$/, '') + '%' : '';
+function ccode(c){
+  const t = (c || '').trim().toLowerCase().replace(/\./g, '').replace(/\s+/g, ' '); if (!t) return '';
+  return CODES.get(t) || t.slice(0, 2).toUpperCase();
+}
+function ordered(){ return store.sessions.slice().sort((a, b) => sortKey(a).localeCompare(sortKey(b)) || (a.no || 0) - (b.no || 0)); }
+const cigarName = s => [s.brand, s.line, s.vitola].map(x => (x || '').trim()).filter(Boolean).join(', ') || 'Untitled cigar';
+const sizeText = s => (s.length || s.ring) ? ((s.length || '?') + ' × ' + (s.ring || '?')) : '';
+function costIn(s, ccy){
+  const u = x => (x || '').trim().toUpperCase();
+  if (u(s.currency) === ccy && s.cost) return s.cost;
+  if (u(s.eqCurrency) === ccy && s.eqCost) return s.eqCost;
+  return '';
+}
+function onlineText(s){
+  return s.online.filter(x => x.score || x.source || x.year)
+    .map(x => [x.score, x.source].filter(Boolean).join(' – ') + (x.year ? ' (' + x.year + ')' : '')).join('; ');
+}
+function dateText(s){
+  if (!/^\d{4}-\d\d-\d\d$/.test(s.date || '')) return '';
+  const [y, m, d] = s.date.split('-').map(Number), dt = new Date(y, m - 1, d);
+  return dt.toLocaleDateString('en-AU', { weekday:'short', day:'numeric', month:'short', year:'numeric' });
+}
+function strengthText(s){
+  const L = TPL[s.template].strength;
+  const one = v => Number.isInteger(v) ? L[v-1] : 'between ' + L[Math.floor(v)-1] + ' and ' + L[Math.floor(v)];
+  return s.strength.map(one).join(' ↔ ');
+}
+function hay(s){
+  return [s.brand, s.line, s.vitola, s.wrapper, s.binder, s.filler, s.country, s.factory, s.shop, s.place, s.date,
+    dateText(s), s.notes, s.memory, onlineText(s)].concat(s.pairings.map(p => p.text), s.scores.map(x => x.c)).join(' ').toLowerCase();
+}
+
+/* ---------- shared pieces ---------- */
+function bannerHTML(){
+  const box = (txt, btns) => '<div class="warn" role="alert">' + txt + (btns ? '<div>' + btns + '</div>' : '') + '</div>';
+  let h = '';
+  if (mode === 'stale') h += box('The journal was changed in another tab or window. To avoid writing over it, this tab has stopped saving and is now read-only.' +
+    ((dirty || lostEdit) ? ' The last change made in this tab was not saved and will not be kept.' : ''),
+    '<button type="button" class="small" data-act="reload">Reload this tab</button>');
+  else if (mode === 'unreadable') h += box('The journal saved in this browser could not be read. Nothing will be saved over it. ' +
+    'You can start a new journal; the unreadable data is kept in this browser under a separate name.',
+    '<button type="button" class="small" data-act="fresh">Start a new journal</button>');
+  else if (mode === 'nostorage') h += box('This browser is not letting the page read or save its data (private browsing can cause this). Anything entered now will be lost when the page closes.');
+  else if (dirty) h += box('The last change could not be saved (storage may be full). It is only on this screen for now.',
+    '<button type="button" class="small" data-act="retry">Try again</button>');
+  if (note) h += box(esc(note));
+  return h;
+}
+function topBar(right){
+  return '<header class="top"><h1>Cigar Journal</h1><span class="tag">prototype</span>' + (right || '') + '</header><div id="banner">' + bannerHTML() + '</div>';
+}
+// Refresh the small status pieces without rebuilding the form (keeps focus and the phone keyboard).
+function paint(){
+  const b = document.getElementById('banner'); if (b) b.innerHTML = bannerHTML();
+  const st = document.getElementById('saved'); if (st) st.textContent = savedText();
+}
+function buyHTML(s, ro){
+  return '<span class="cap" style="margin:0 0 4px">Buy again?</span><div class="buyboxes">' +
+    ['Y','N','Box'].map(k => '<button type="button" class="bx' + (s.buy[k] ? ' on' : '') + '" data-act="buy" data-k="' + k + '" aria-pressed="' + !!s.buy[k] + '"' + (ro ? ' disabled' : '') + '>' + k + '</button>').join('') + '</div>';
+}
+function strengthHTML(s, ro){
+  const L = TPL[s.template].strength;
+  let h = '<div class="str" role="group" aria-label="Strength">';
+  L.forEach((lab, i) => {
+    const v = i + 1, on = s.strength.includes(v), half = s.strength.includes(v + .5);
+    h += '<button type="button" class="sbox' + (on ? ' on' : '') + (half ? ' half' : '') + '" data-act="str" data-v="' + v + '" aria-label="' + esc(strLabel(s, v)) + '"' + (ro ? ' disabled' : '') + '>' + esc(lab) + '</button>';
+  });
+  return h + '</div><div class="hint" style="margin-top:4px"' + (ro ? '' : ' id="strhint" aria-live="polite"') + '>' + esc(ro ? strengthText(s) : strHint(s)) + '</div>';
+}
+function strLabel(s, v){
+  const L = TPL[s.template].strength, on = s.strength.includes(v), half = s.strength.includes(v + .5);
+  return L[v-1] + (on ? ', marked' : '') + (half ? ', marked between this and ' + L[v] : '') + (!on && !half ? ', not marked' : '');
+}
+function strHint(s){
+  const tip = 'Tap a box to mark it. Tap it again for between it and the next one.';
+  return strMsg || (strengthText(s) ? strengthText(s) + '. ' + tip : tip);
+}
+// One box cycles: not marked -> marked -> between this and the next -> not marked. At most two marks in all.
+function tapStrength(s, v){
+  const a = s.strength, half = v + .5, hasV = a.includes(v), hasH = a.includes(half), last = v === TPL[s.template].strength.length;
+  if (hasV) { a.splice(a.indexOf(v), 1); if (!last && !hasH) a.push(half); }
+  else if (hasH) a.splice(a.indexOf(half), 1);
+  else { if (a.length >= 2) return false; a.push(v); }
+  a.sort((x, y) => x - y); return true;
+}
+function paintStrength(s){
+  app.querySelectorAll('#str [data-act="str"]').forEach(b => {
+    const v = +b.dataset.v; b.classList.toggle('on', s.strength.includes(v)); b.classList.toggle('half', s.strength.includes(v + .5)); b.setAttribute('aria-label', strLabel(s, v));
+  });
+  const h = document.getElementById('strhint'); if (h) h.textContent = strHint(s);
+}
+
+/* ---------- list (session log) ---------- */
+function rowsHTML(){
+  const q = filter.trim().toLowerCase();
+  const rows = ordered().filter(s => !q || hay(s).includes(q)).reverse();
+  if (!rows.length) return '<tr><td colspan="8" class="hint">' + (q ? 'Nothing matches “' + esc(filter.trim()) + '”.' : 'No smokes logged yet.') + '</td></tr>';
+  return rows.map(s => {
+    const st = scoreState(s), on = s.online.find(x => x.score);
+    return '<tr class="row" data-act="open" data-id="' + esc(s.id) + '">' +
+      '<td>' + esc(ccode(s.country)) + '</td>' +
+      '<td class="n">' + (on ? esc(on.score) : '–') + '</td>' +
+      '<td class="n"><b>' + (st.complete ? esc(st.total) : '…') + '</b></td>' +
+      '<td class="c"><button type="button" data-act="open" data-id="' + esc(s.id) + '">' + esc(cigarName(s)) + '</button>' +
+        (s.status === 'open' ? ' <span class="tag open">in progress</span>' : '') + (s.sample ? ' <span class="tag">sample</span>' : '') +
+        '<div class="hint">' + esc(dateText(s)) + '</div></td>' +
+      '<td class="n">' + esc(s.no) + '.</td>' +
+      '<td class="n">' + esc(sizeText(s)) + '</td>' +
+      '<td class="n">' + esc(costIn(s, 'AUD')) + '</td>' +
+      '<td class="n">' + esc(costIn(s, 'USD')) + '</td></tr>';
+  }).join('');
+}
+function vList(){
+  return topBar((mode === 'unreadable' || mode === 'stale') ? '' : '<button type="button" class="primary" data-act="new">New smoke</button>') +
+    '<div class="cell" style="margin-bottom:10px"><input id="q" type="search" placeholder="Find a cigar, wrapper, shop, flavour…" value="' + esc(filter) + '" aria-label="Find a past smoke"></div>' +
+    '<div class="scroll"><table><thead><tr><th>Country</th><th class="n">Online</th><th class="n">My score</th><th>Cigar + Descriptor</th><th class="n">No.</th><th class="n">Vitola</th><th class="n">AUD</th><th class="n">USD</th></tr></thead>' +
+    '<tbody id="rows">' + rowsHTML() + '</tbody></table></div>' +
+    '<p class="hint" style="margin-top:14px">Prototype. Entries are kept in this browser on this device only; there is no backup or export yet.</p>';
+}
+
+/* ---------- edit (the review page, in his order) ---------- */
+function inp(f, s, ph, extra){ return '<input data-f="' + f + '" id="f-' + f + '" value="' + esc(s[f]) + '" placeholder="' + esc(ph || '') + '" autocomplete="off" ' + (extra || '') + '>'; }
+function cell(f, label, s, ph, extra){ return '<div class="cell">' + inp(f, s, ph, extra) + '<label for="f-' + f + '">' + label + '</label></div>'; }
+function onlineHTML(s){
+  return s.online.map((o, i) =>
+    '<div class="inline"><div class="w3"><input data-on="' + i + '.score" value="' + esc(o.score) + '" placeholder="88" inputmode="decimal" autocomplete="off" aria-label="Online score ' + (i+1) + '"></div>' +
+    '<div class="grow"><input data-on="' + i + '.source" value="' + esc(o.source) + '" placeholder="Source" autocomplete="off" autocapitalize="characters" aria-label="Source ' + (i+1) + '"></div>' +
+    '<div class="w4"><input data-on="' + i + '.year" value="' + esc(o.year) + '" placeholder="Year" inputmode="numeric" autocomplete="off" aria-label="Year ' + (i+1) + '"></div>' +
+    (s.online.length > 1 ? '<button type="button" class="small quiet" data-act="rmOnline" data-i="' + i + '" aria-label="Remove online score ' + (i+1) + '">×</button>' : '') + '</div>').join('') +
+    '<span class="cap">Online score</span><button type="button" class="small quiet" data-act="addOnline" style="margin-top:6px">+ another score</button>';
+}
+function pairsHTML(s){
+  return '<span class="cap" style="margin:0 0 6px">Pairing</span>' +
+    s.pairings.map((p, i) => '<div class="pair"><input data-pt="' + i + '" value="' + esc(p.text) + '" placeholder="Drink" autocomplete="off" aria-label="Pairing ' + (i+1) + '">' +
+      '<button type="button" class="tick small' + (p.mark ? ' on' : '') + '" data-act="markPair" data-i="' + i + '" aria-pressed="' + !!p.mark + '" aria-label="Tick pairing ' + (i+1) + '">✓</button>' +
+      (s.pairings.length > 1 ? '<button type="button" class="small quiet" data-act="rmPair" data-i="' + i + '" aria-label="Remove pairing ' + (i+1) + '">×</button>' : '') + '</div>').join('') +
+    '<button type="button" class="small quiet" data-act="addPair">+ another drink</button>';
+}
+function barHTML(s){
+  return '<button type="button" class="quiet" data-act="back">Session log</button><span class="hint" id="saved" aria-live="polite">' + esc(savedText()) + '</span><span class="sp"></span>' +
+    (barMsg ? '<span class="hint barmsg" role="alert">' + esc(barMsg) + '</span>' : '') +
+    (confirmDel ? '<span class="hint">Delete this entry?</span><button type="button" class="danger" data-act="delYes">Yes, delete</button><button type="button" class="quiet" data-act="delNo">Keep</button>'
+      : '<button type="button" class="danger small" data-act="del">Delete</button>' +
+        (s.status === 'open' ? '<button type="button" class="primary" data-act="finish">Finish smoke</button>' : '<button type="button" class="primary" data-act="view">Done</button>'));
+}
+function vEdit(s){
+  const t = TPL[s.template];
+  let h = topBar('<span class="tag' + (s.status === 'open' ? ' open' : '') + '">' + (s.status === 'open' ? 'in progress' : 'finished') + '</span>');
+
+  h += '<section class="card"><div class="grid3">' +
+    cell('brand', 'Brand', s) + cell('line', 'Line', s) +
+    '<div class="cell"><div class="inline"><div class="grow">' + inp('vitola', s, 'Robusto') + '</div><div class="w4">' + inp('length', s, '5 1/4', 'aria-label="Length in inches"') + '</div><span class="x">×</span><div class="w3">' + inp('ring', s, '50', 'inputmode="numeric" aria-label="Ring gauge"') + '</div></div><label for="f-vitola">Vitola</label></div>' +
+    cell('wrapper', 'Wrapper', s, 'Ecu. Ct Shade') + cell('binder', 'Binder', s) + cell('filler', 'Filler', s) +
+    cell('country', 'Country', s, 'Nic.') + cell('factory', 'Factory', s) +
+    '<div class="cell"><div class="inline"><div class="w4' + (rhBad(s) ? ' bad' : '') + '" id="rhwrap">' + inp('rh', s, '62', 'inputmode="decimal" aria-label="RH percent" aria-describedby="rhhint"') + '</div><div class="grow">' + inp('cut', s, 'Straight', 'aria-label="Cut"') + '</div><div class="grow">' + inp('stored', s, '<2wk', 'aria-label="Stored for"') + '</div></div><label for="f-rh">RH%, Cut, Stored for</label>' +
+      '<div class="hint" id="rhhint" aria-live="polite">' + (rhBad(s) ? 'RH is a number from 0 to 100, one decimal at most.' : '') + '</div></div>' +
+
+    '<div class="cell"><div class="inline"><div class="grow">' + inp('shop', s, 'Shop', 'aria-label="Shop"') + '</div><div class="grow">' + inp('place', s, 'Place', 'aria-label="Shop place"') + '</div></div>' +
+      '<div class="inline"><div class="grow">' + inp('cost', s, 'Cost', 'inputmode="decimal" aria-label="Cost"') + '</div><div class="w5">' + inp('currency', s, 'AUD', 'autocapitalize="characters" aria-label="Currency"') + '</div></div>' +
+      '<div class="inline"><div class="grow">' + inp('eqCost', s, 'Same in', 'inputmode="decimal" aria-label="Equivalent amount"') + '</div><div class="w5">' + inp('eqCurrency', s, 'AUD', 'autocapitalize="characters" aria-label="Equivalent currency"') + '</div></div>' +
+      '<div class="inline"><div class="grow">' + inp('rrp', s, 'RRP (optional)', 'aria-label="RRP"') + '</div></div>' +
+      '<label for="f-shop">From, Cost</label></div>' +
+
+    '<div class="cell">' + inp('date', s, '', 'type="date" aria-label="Date"') +
+      '<div class="inline"><span class="x tl">Start</span><div class="grow">' + inp('start', s, '', 'type="time" aria-label="Start time"') + '</div><button type="button" class="small quiet" data-act="startNow" aria-label="Set start time to now">Now</button></div>' +
+      '<div class="inline"><span class="x tl">End</span><div class="grow">' + inp('end', s, '', 'type="time" aria-label="End time"') + '</div><button type="button" class="small quiet" data-act="endNow" aria-label="Set end time to now">Now</button></div>' +
+      '<div class="hint" id="dur" aria-live="polite">' + esc(durText(durMin(s))) + '</div>' +
+      '<label for="f-date">Date, Duration</label></div>' +
+
+    '<div class="cell" id="online">' + onlineHTML(s) + '</div></div></section>';
+
+  h += '<section class="card"><div class="two">' +
+    '<div><h2><label for="f-notes">Notes</label></h2><textarea data-f="notes" id="f-notes" placeholder="About the cigar or the brand">\n' + esc(s.notes) + '</textarea></div>' +
+    '<div><h2><label for="f-memory">Memory</label></h2><textarea data-f="memory" id="f-memory" placeholder="Where, who with, what was happening">\n' + esc(s.memory) + '</textarea></div>' +
+    '</div></section>';
+
+  h += '<section class="card"><div class="boxrow"><div class="pairbox" id="pairs">' + pairsHTML(s) + '</div><div class="buy" id="buy">' + buyHTML(s) + '</div></div></section>';
+
+  h += '<section class="card">' + t.lines.map(([lab, max], i) =>
+    '<div class="line' + (lineBad(s, i) ? ' bad' : '') + '" id="ln-' + i + '"><div class="lab">' + esc(lab) + '</div>' +
+    '<div class="frac"><input data-sv="' + i + '" inputmode="decimal" autocomplete="off" value="' + esc(s.scores[i].v) + '" aria-label="' + esc(lab) + ' score out of ' + max + '"><span>/ ' + max + '</span></div>' +
+    '<div><textarea class="cm" rows="1" data-sc="' + i + '" placeholder="Comment" aria-label="' + esc(lab) + ' comment">\n' + esc(s.scores[i].c) + '</textarea></div></div>').join('') +
+    '<div style="margin-top:14px" id="str">' + strengthHTML(s) + '</div>' +
+    '<div class="totalrow"><div class="hint" id="tothint" aria-live="polite">' + esc(totalHint(s)) + '</div><div class="total" id="total">' + esc(totalText(s)) + '</div></div></section>';
+
+  h += '<div class="bar" id="bar">' + barHTML(s) + '</div>';
+  return h;
+}
+
+/* ---------- read (looks like the notebook page) ---------- */
+function vRead(s){
+  const t = TPL[s.template], v = x => '<div class="v">' + (esc(x) || '&nbsp;') + '</div>';
+  const rc = (val, label) => '<div class="cell">' + v(val) + '<span class="cap">' + label + '</span></div>';
+  const cost = [[s.shop, s.place].filter(Boolean).join(', '),
+    [s.cost, s.currency].filter(Boolean).join(' ') + (s.eqCost ? ' (' + [s.eqCost, s.eqCurrency].filter(Boolean).join(' ') + ')' : '') + (s.rrp ? ' (RRP ' + s.rrp + ')' : '')].filter(x => x.trim()).join(', ');
+  const when = [dateText(s), (s.start || s.end) ? (s.start || '?') + '–' + (s.end || '?') : '', durText(durMin(s))].filter(Boolean).join(', ');
+  const pairs = s.pairings.filter(p => p.text.trim());
+  let h = topBar('<span class="tag' + (s.status === 'open' ? ' open' : '') + '">' + (s.status === 'open' ? 'in progress' : 'finished') + '</span>' + (s.sample ? '<span class="tag">sample</span>' : ''));
+  h += '<div class="ro"><section class="card"><div class="grid3">' +
+    rc(s.brand, 'Brand') + rc(s.line, 'Line') + rc([s.vitola, sizeText(s)].filter(Boolean).join(', '), 'Vitola') +
+    rc(s.wrapper, 'Wrapper') + rc(s.binder, 'Binder') + rc(s.filler, 'Filler') +
+    rc(s.country, 'Country') + rc(s.factory, 'Factory') + rc([rhText(s) || '—', s.cut || '—', s.stored || '—'].join(', '), 'RH%, Cut, Stored for') +
+    rc(cost, 'From, Cost') + rc(when, 'Date, Duration') + rc(onlineText(s), 'Online score') + '</div></section>' +
+    '<section class="card"><div class="two"><div><h2>Notes</h2><p>' + (esc(s.notes) || '—') + '</p></div><div><h2>Memory</h2><p>' + (esc(s.memory) || '—') + '</p></div></div></section>' +
+    '<section class="card"><div class="boxrow"><div class="pairbox"><span class="cap" style="margin:0 0 4px">Pairing</span>' +
+      (pairs.length ? pairs.map(p => '<p>' + esc(p.text) + (p.mark ? ' <span style="color:var(--ok)" aria-label="ticked">✓</span>' : '') + '</p>').join('') : '<p>—</p>') + '</div><div class="buy">' + buyHTML(s, true) + '</div></div></section>' +
+    '<section class="card">' + t.lines.map(([lab, max], i) =>
+      '<div class="line"><div class="lab">' + esc(lab) + '</div><div class="sc">' + (s.scores[i].v.trim() === '' ? '–' : esc(s.scores[i].v.trim())) + '/' + max + '</div><div><p style="margin:0">' + esc(s.scores[i].c) + '</p></div></div>').join('') +
+      '<div style="margin-top:14px">' + strengthHTML(s, true) + '</div>' +
+      '<div class="totalrow"><div class="hint">' + esc(totalHint(s)) + '</div><div class="total">' + esc(totalText(s)) + '</div></div></section></div>';
+  h += '<div class="bar"><button type="button" class="quiet" data-act="back">Session log</button><span class="sp"></span><button type="button" class="primary" data-act="edit">' + (s.status === 'open' ? 'Keep logging' : 'Edit') + '</button></div>';
+  return h;
+}
+
+/* ---------- render and events ---------- */
+function fit(el){ el.style.height = 'auto'; el.style.height = Math.max(44, el.scrollHeight) + 'px'; }
+function render(keepScroll){
+  const y = window.scrollY, s = cur();
+  if (view !== 'list' && !s) view = 'list';
+  app.innerHTML = view === 'edit' ? vEdit(s) : view === 'read' ? vRead(s) : vList();
+  if (mode === 'stale') {                                // read-only: everything except the banner is switched off
+    Array.from(app.children).forEach(el => { if (!el.classList.contains('top') && el.id !== 'banner') { el.inert = true; el.setAttribute('aria-disabled', 'true'); } });
+    app.querySelectorAll('input,textarea,button:not([data-act="reload"])').forEach(el => { el.disabled = true; });
+  }
+  app.querySelectorAll('textarea.cm').forEach(fit);
+  window.scrollTo(0, keepScroll ? y : 0);
+}
+function go(v, id){ view = v; if (id !== undefined) curId = id; confirmDel = false; strMsg = ''; note = ''; barMsg = ''; render(false); }
+function part(id, html){ const el = document.getElementById(id); if (el) el.innerHTML = html; return el; }
+function refresh(s){
+  const set = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+  set('dur', durText(durMin(s))); set('total', totalText(s)); set('tothint', totalHint(s));
+  TPL[s.template].lines.forEach((_, i) => { const el = document.getElementById('ln-' + i); if (el) el.classList.toggle('bad', lineBad(s, i)); });
+  const rw = document.getElementById('rhwrap'); if (rw) rw.classList.toggle('bad', rhBad(s));
+  set('rhhint', rhBad(s) ? 'RH is a number from 0 to 100, one decimal at most.' : '');
+}
+
+function onInput(e){
+  if (mode === 'stale') return;
+  const t = e.target, d = t.dataset;
+  if (view === 'list') { if (t.id === 'q') { filter = t.value; part('rows', rowsHTML()); } return; }
+  const s = cur(); if (view !== 'edit' || !s) return;
+  if (d.f) s[d.f] = t.value;
+  else if (d.sv != null) s.scores[+d.sv].v = t.value;
+  else if (d.sc != null) { s.scores[+d.sc].c = t.value; fit(t); }
+  else if (d.on) { const [i, k] = d.on.split('.'); s.online[+i][k] = t.value; }
+  else if (d.pt != null) s.pairings[+d.pt].text = t.value;
+  else return;
+  note = '';
+  if (barMsg) { barMsg = ''; part('bar', barHTML(s)); }
+  touch(s); refresh(s);
+}
+
+function onClick(e){
+  const b = e.target.closest('[data-act]'); if (!b || b.disabled) return;
+  const a = b.dataset.act;
+  if (mode === 'stale') { if (a === 'reload') location.reload(); return; }
+  const s = cur();
+  note = '';
+  if (a === 'fresh') {
+    if (mode !== 'unreadable') return;
+    const r = readStore();
+    if (r.state === 'nostorage') { mode = 'nostorage'; return render(false); }
+    if (r.state === 'ok') { store = r.data; lastRaw = r.raw; }           // it became readable again (another tab repaired it)
+    else {
+      if (r.state === 'unreadable') {
+        let kept = false;
+        try { localStorage.setItem(KEY + '.unreadable.' + Date.now(), r.raw); kept = true; } catch (err) {}
+        if (!kept) { note = 'The unreadable data could not be copied aside, so it has been left alone and nothing was changed.'; return paint(); }
+      }
+      store = { v: 1, sessions: [], seeded: true, lastNo: 0 }; lastRaw = r.raw; mode = 'ok';
+      if (!save()) { if (mode === 'ok') { mode = 'unreadable'; note = 'A new journal could not be started because the browser refused to save.'; } return render(false); }
+    }
+    mode = 'ok'; dirty = false; return go('list', null);
+  }
+  if (a === 'retry') { save(); if (mode === 'ok' && view !== 'edit') render(true); return; }
+  if (a === 'new') {
+    if (mode === 'unreadable') return;
+    const n = blank(); n.no = nextNo(store); store.sessions.push(n);
+    save();
+    if (mode === 'stale') { store.sessions.pop(); return; }   // nothing was written: take the new entry back out
+    return go('edit', n.id);
+  }
+  if (a === 'open') return go('read', b.dataset.id);
+  if (a === 'back') return go('list');
+  if (!s) return;
+  if (a === 'edit') return go('edit');
+  if (a === 'finish' || a === 'view') {
+    if (view !== 'edit') return;
+    const badLine = TPL[s.template].lines.findIndex((_, i) => lineBad(s, i));
+    if (badLine >= 0 || rhBad(s)) {            // say so beside the button, and take him to the field
+      barMsg = badLine >= 0 ? 'Check the flagged score first.' : 'Check the RH% first.';
+      part('bar', barHTML(s));
+      const el = badLine >= 0 ? app.querySelector('[data-sv="' + badLine + '"]') : document.getElementById('f-rh');
+      if (el) { el.focus(); el.scrollIntoView({ block: 'center' }); }
+      return;
+    }
+    if (a === 'view') return go('read');
+    s.status = 'done';
+    if (touch(s)) return go('read');
+    s.status = 'open';                         // not saved (refused, or this tab is now read-only): undo and stay on the form
+    return;
+  }
+  if (a === 'del') { confirmDel = true; part('bar', barHTML(s)); return; }
+  if (a === 'delNo') { confirmDel = false; part('bar', barHTML(s)); return; }
+  if (a === 'delYes') {
+    const at = store.sessions.indexOf(s);
+    store.sessions.splice(at, 1);
+    if (save()) return go('list', null);
+    store.sessions.splice(at, 0, s);           // the delete did not reach storage: the entry stays, with any unsaved edits
+    if (mode === 'stale') return;
+    confirmDel = false; note = 'The entry could not be deleted because the browser refused to save. It is still here.';
+    part('bar', barHTML(s)); return paint();
+  }
+  if (view !== 'edit') return;
+  const i = +b.dataset.i;
+  let focus = null;
+  if (a === 'startNow' || a === 'endNow') {
+    const f = a === 'startNow' ? 'start' : 'end'; s[f] = nowHM();
+    const el = document.getElementById('f-' + f); if (el) el.value = s[f];
+    touch(s); return refresh(s);
+  }
+  if (a === 'addOnline') { s.online.push({score:'', source:'', year:''}); touch(s); part('online', onlineHTML(s)); focus = '[data-on="' + (s.online.length - 1) + '.score"]'; }
+  else if (a === 'rmOnline') { s.online.splice(i, 1); touch(s); part('online', onlineHTML(s)); }
+  else if (a === 'addPair') { s.pairings.push({text:'', mark:false}); touch(s); part('pairs', pairsHTML(s)); focus = '[data-pt="' + (s.pairings.length - 1) + '"]'; }
+  else if (a === 'rmPair') { s.pairings.splice(i, 1); touch(s); part('pairs', pairsHTML(s)); }
+  else if (a === 'markPair') { s.pairings[i].mark = !s.pairings[i].mark; touch(s); b.classList.toggle('on', s.pairings[i].mark); b.setAttribute('aria-pressed', String(s.pairings[i].mark)); }
+  else if (a === 'buy') { const k = b.dataset.k; s.buy[k] = !s.buy[k]; touch(s); b.classList.toggle('on', s.buy[k]); b.setAttribute('aria-pressed', String(s.buy[k])); }
+  else if (a === 'str') {
+    strMsg = tapStrength(s, +b.dataset.v) ? '' : 'Two marks already. Tap one of them to remove it first.';
+    if (!strMsg) touch(s);
+    paintStrength(s);
+  }
+  if (mode === 'stale') return;
+  if (focus) { const el = app.querySelector(focus); if (el) el.focus(); }
+}
+app.addEventListener('input', e => { onInput(e); settle(); });
+app.addEventListener('click', e => { onClick(e); settle(); });
+
+window.addEventListener('resize', () => { app.querySelectorAll('textarea.cm').forEach(fit); });
+window.addEventListener('storage', e => { if (e.key === KEY || e.key === null) external(); });
+window.addEventListener('beforeunload', e => { if ((mode === 'ok' && dirty) || (mode === 'nostorage' && volatile)) { e.preventDefault(); e.returnValue = ''; } });
+
+load();
+render(false);
+})();
+</script>
+</body>
+</html>
