@@ -99,6 +99,12 @@ td.c button:focus-visible{outline:3px solid #7c8cf0}
 .ro .line .lab{padding-bottom:0}
 .ro .sc{color:var(--ink);font-weight:700}
 .sub{margin-top:6px}
+header.top{flex-wrap:wrap}
+.star{border:1.5px solid var(--ink);border-radius:999px;padding:0 6px}
+.twin{background:var(--card);border:1px solid var(--rule);border-radius:6px;padding:8px 10px;margin:0 0 10px;font-size:14px}
+.twin button{margin-top:6px}
+.again{margin-top:4px}
+.wide{width:100%;margin:0 0 10px}
 .tog{flex:0 0 auto;white-space:nowrap}
 .tog.on{background:var(--ink);color:#fff;border-color:var(--ink)}
 .filebtn{display:inline-flex;align-items:center;position:relative;overflow:hidden;min-height:var(--tap);padding:6px 14px;cursor:pointer;
@@ -133,9 +139,13 @@ td.c button:focus-visible{outline:3px solid #7c8cf0}
 <script>
 (function(){
 'use strict';
-/* Cigar Journal prototype (PRD v0.4, stage 1).
+/* Cigar Journal prototype (PRD v0.5, stage 1).
    One file, no network, data in this browser's local storage only.
    Scope: log a smoke on the Format A page in the keeper's order and labels, and a session log shaped like his index.
+   Added for PRD v0.5, from the keeper's answers: the score is eight lines that add up to 100 (Appearance and
+   Construction are one line, whole points only); entries made before keep their nine lines and their total;
+   two strength marks have a direction; a cigar smoked again gets a note on its own page; place of the smoke,
+   notebook page and index number; suggestions from his own earlier entries.
    Added for PRD v0.4: blender note and "brand 1st" mark, "Stored for" as a number and unit, a box record,
    band photos, a private backup file with restore, and a share copy that leaves Memory out.
 
@@ -160,14 +170,23 @@ td.c button:focus-visible{outline:3px solid #7c8cf0}
 const KEY = 'cigarJournal.proto.v1';
 
 const TPL = { A: {
-  name: 'Format A', offset: 10, max: 100,
+  name: 'earlier nine-line scale', offset: 10, max: 100, half: true,
   lines: [['Appearance',10],['Cold / Aroma',10],['1/3',15],['2/3',15],['3/3',15],
           ['Construction',10],['Burn / Ash',10],['Draw / Smoke',10],['Impression',15]],
   strength: ['Mild','Mellow','Med','Med-Bold','Bold']
+}, A2: {
+  // The keeper's scale from December 2026: Appearance and Construction are one line, so the eight lines add up to 100.
+  name: '100-point scale', offset: 0, max: 100, half: false,
+  lines: [['Appearance / Construction',10],['Cold / Aroma',10],['1/3',15],['2/3',15],['3/3',15],
+          ['Burn / Ash',10],['Draw / Smoke',10],['Impression',15]],
+  strength: ['Mild','Mellow','Med','Med-Bold','Bold']
 }};
+const NEW_TPL = 'A2';       // new entries use this; an entry keeps the scale it was written on
+const LISTS = ['brand','line','vitola','wrapper','binder','filler','country','factory','cut','shop','place','currency','eqCurrency','blender','where'];
+const AGAINF = ['date','rh','score','note'];
 const TEXT = ['brand','line','vitola','length','ring','wrapper','binder','filler','country','factory','rh','cut','stored',
   'shop','place','cost','currency','eqCost','eqCurrency','rrp','date','start','end','notes','memory',
-  'blender','storedN','storedU','boxId'];
+  'blender','storedN','storedU','boxId','where','page','bookNo','sdir'];
 const UNITS = ['','days','weeks','months','years'];
 const UNIT_OF = new Map([['d','days'],['day','days'],['days','days'],['w','weeks'],['wk','weeks'],['wks','weeks'],['week','weeks'],['weeks','weeks'],
   ['m','months'],['mo','months'],['mos','months'],['mth','months'],['mths','months'],['month','months'],['months','months'],
@@ -191,6 +210,8 @@ let barMsg = '';            // one-off message beside the Finish button
 let view = 'list', curId = null, filter = '', confirmDel = false, savedAt = '', strMsg = '';
 let toolMsg = '', pending = null, confirmBox = false, confirmPh = '', phMsg = '', phBusy = 0;
 let pickGen = 0;            // counts backup files chosen, so a slow read of an earlier file cannot replace a later one
+let confirmAg = -1, confirmTw = false;
+let lastOpenId = null;      // the smoke in progress he was last on, so "back" returns to that one
 let busy = false;           // a restore is running: nothing else may change the journal until it ends
 const BKEY = KEY + '.backupAt', ASIDE = KEY + '.before-restore';
 
@@ -202,13 +223,14 @@ function today(){ const d = new Date(); return d.getFullYear() + '-' + pad(d.get
 function nowHM(){ const d = new Date(); return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
 
 function blank(){
-  const s = { id: uid(), no: null, template: 'A', status: 'open', createdAt: Date.now(), updatedAt: Date.now(), sample: false };
+  const s = { id: uid(), no: null, template: NEW_TPL, status: 'open', createdAt: Date.now(), updatedAt: Date.now(), sample: false };
   TEXT.forEach(f => { s[f] = ''; });
   s.date = today();
   s.online = [{score:'', source:'', year:''}];
   s.pairings = [{text:'', mark:false}];
   s.buy = {Y:false, N:false, Box:false};
-  s.scores = TPL.A.lines.map(() => ({v:'', c:''}));
+  s.scores = TPL[NEW_TPL].lines.map(() => ({v:'', c:''}));
+  s.again = [];
   s.brandFirst = false; s.storedLt = false; s.photos = [];
   s.strength = [];
   return s;
@@ -216,7 +238,7 @@ function blank(){
 
 function sample(){
   const s = blank();
-  Object.assign(s, { sample: true, status: 'done',
+  Object.assign(s, { sample: true, status: 'done', template: 'A',     // copied from a notebook page written on the earlier scale
     brand:'Tatuaje', line:'Cabaiguan', vitola:'Robusto Extra', length:'5 1/4', ring:'50',
     wrapper:'Ecu. Ct Shade', binder:'Nic. (Habano seed)', filler:'Nic. (Habano seed)',
     country:'Nic.', factory:'MF Factory, Estelí', rh:'', cut:'Straight', stored:'', storedN:'3', storedU:'days',
@@ -260,8 +282,8 @@ function normSession(x){
   s.id = has(x, 'id') ? (typeof x.id === 'string' ? x.id : (bad = true, '')) : '';   // a missing id is filled in by normStore, the same way every time
   s.no = null;
   if (has(x, 'no')) { if (Number.isSafeInteger(x.no) && x.no > 0) s.no = x.no; else bad = true; }
-  if (has(x, 'template') && x.template !== 'A') bad = true;
-  s.template = 'A';
+  s.template = 'A';                                       // an entry that does not say is from before the 100-point scale
+  if (has(x, 'template')) { if (x.template === 'A' || x.template === 'A2') s.template = x.template; else bad = true; }
   if (has(x, 'status') && x.status !== 'open' && x.status !== 'done') bad = true;
   s.status = x.status === 'done' ? 'done' : 'open';
   s.createdAt = num(x, 'createdAt', 0);                  // fixed defaults, so reading the same data twice gives the same result
@@ -275,14 +297,16 @@ function normSession(x){
   if (has(x, 'buy')) { if (isObj(x.buy)) b = x.buy; else bad = true; }
   s.buy = Object.assign(keep(b), { Y: bool(b, 'Y'), N: bool(b, 'N'), Box: bool(b, 'Box') });
   const sc = list('scores');
-  if (sc.length > TPL.A.lines.length) bad = true;        // more rows than the page has: not ours to trim
-  s.scores = TPL.A.lines.map((_, i) => { const r = sc[i] || {}; return Object.assign(keep(r), { v: str(r, 'v'), c: str(r, 'c') }); });
+  if (sc.length > TPL[s.template].lines.length) bad = true;        // more rows than the page has: not ours to trim
+  s.scores = TPL[s.template].lines.map((_, i) => { const r = sc[i] || {}; return Object.assign(keep(r), { v: str(r, 'v'), c: str(r, 'c') }); });
   s.strength = [];
   if (has(x, 'strength')) {
     const st = x.strength;
     if (Array.isArray(st) && st.length <= 2 && st.every(v => STRENGTHS.includes(v)) && new Set(st).size === st.length) s.strength = st.slice().sort((p, q) => p - q);
     else bad = true;
   }
+  if (!['', 'up', 'down'].includes(s.sdir)) bad = true;
+  s.again = list('again').map(g => { const o = keep(g); AGAINF.forEach(k => { o[k] = str(g, k); }); return o; });
   s.brandFirst = bool(x, 'brandFirst');
   s.storedLt = bool(x, 'storedLt');
   if (!UNITS.includes(s.storedU)) bad = true;
@@ -362,7 +386,7 @@ function save(){
   lastRaw = raw; dirty = false; savedAt = nowHM(); paint();
   return true;
 }
-function touch(s){ s.updatedAt = Date.now(); return save(); }
+function touch(s){ s.updatedAt = Date.now(); const ok = save(); if (mode !== 'stale') paintTwin(s); return ok; }   // any change can alter what the same-cigar box may offer
 let staleShown = false, lostEdit = false;
 function goStale(){ mode = 'stale'; }                 // callers finish undoing their own change first; settle() then draws the screen
 function settle(){
@@ -397,7 +421,7 @@ function durText(m){
 // A score is valid from 0 to the line's maximum, in whole or half points.
 function lineBad(s, i){
   const v = s.scores[i].v.trim(); if (v === '') return false;
-  if (!/^\d{1,3}(\.[05]0*)?$/.test(v)) return true;      // whole or half points, judged on the text as typed
+  if (!(TPL[s.template].half ? /^\d{1,3}(\.[05]0*)?$/ : /^\d{1,3}$/).test(v)) return true;      // whole or half points, judged on the text as typed
   const n = Number(v); return !isFinite(n) || n < 0 || n > TPL[s.template].lines[i][1] || !Number.isInteger(n * 2);
 }
 function scoreState(s){
@@ -409,9 +433,9 @@ function scoreState(s){
 function totalText(s){ const st = scoreState(s); return (st.complete ? st.total : '—') + ' / ' + TPL[s.template].max; }
 function totalHint(s){
   const st = scoreState(s), n = TPL[s.template].lines.length;
-  if (st.bad) return st.bad + (st.bad > 1 ? ' scores need' : ' score needs') + ' checking: 0 to the line\'s maximum, halves allowed';
-  if (!st.complete) return st.filled + ' of ' + n + ' lines scored';
-  return 'Nine lines added, minus ' + TPL[s.template].offset;
+  if (st.bad) return st.bad + (st.bad > 1 ? ' scores need' : ' score needs') + ' checking: 0 to the line\'s maximum, ' + (TPL[s.template].half ? 'halves allowed' : 'whole points only') + ' (' + TPL[s.template].name + ')';
+  if (!st.complete) return st.filled + ' of ' + n + ' lines scored (' + TPL[s.template].name + ')';
+  return TPL[s.template].offset ? 'Nine lines added, minus ' + TPL[s.template].offset + ' (the earlier scale)' : 'Eight lines added (the 100-point scale)';
 }
 function rhBad(s){
   const v = (s.rh || '').trim(); if (!v) return false;
@@ -443,11 +467,71 @@ function dateText(s){
 function strengthText(s){
   const L = TPL[s.template].strength;
   const one = v => Number.isInteger(v) ? L[v-1] : 'between ' + L[Math.floor(v)-1] + ' and ' + L[Math.floor(v)];
-  return s.strength.map(one).join(' ↔ ');
+  const a = s.strength.map(one);
+  if (a.length < 2) return a.join('');
+  return s.sdir === 'up' ? a[0] + ' → ' + a[1] : s.sdir === 'down' ? a[1] + ' → ' + a[0] : a[0] + ' ↔ ' + a[1];   // two marks: where it started, where it went
 }
 function hay(s){
   return [s.brand, s.line, s.vitola, s.wrapper, s.binder, s.filler, s.country, s.factory, s.shop, s.place, s.date,
-    dateText(s), s.notes, s.memory, onlineText(s), s.blender, storedText(s), boxOf(s) ? boxName(boxOf(s)) : ''].concat(s.pairings.map(p => p.text), s.scores.map(x => x.c)).join(' ').toLowerCase();
+    dateText(s), s.notes, s.memory, onlineText(s), s.where, s.page, s.bookNo, s.again.map(againText).join(' '), s.blender, storedText(s), boxOf(s) ? boxName(boxOf(s)) : ''].concat(s.pairings.map(p => p.text), s.scores.map(x => x.c)).join(' ').toLowerCase();
+}
+
+/* ---------- v0.5 helpers ---------- */
+const special = st => st.complete && st.total >= 95;      // his circled "95!": an exceptional smoke
+const noText = s => (s.bookNo || '').trim() || String(s.no);
+const nbText = s => [(s.page || '').trim() ? 'Notebook page ' + s.page.trim() : '', (s.bookNo || '').trim() ? 'index no. ' + s.bookNo.trim() : ''].filter(Boolean).join(', ');
+function againText(g){
+  return [dateText({ date: g.date }), (g.rh || '').trim() ? 'RH ' + g.rh.trim().replace(/%$/, '') + '%' : '', (g.score || '').trim() ? 'score ' + g.score.trim() : '', (g.note || '').trim()].filter(Boolean).join(', ');
+}
+function againHTML(s, ro){
+  let h = '<h2>Smoked again</h2>';
+  if (ro) return h + s.again.map(g => '<p>' + (esc(againText(g)) || '—') + '</p>').join('');
+  h += s.again.map((g, i) => '<div class="again"><div class="inline"><div class="grow"><input type="date" data-ag="' + i + '.date" value="' + esc(g.date) + '" aria-label="Smoked again ' + (i+1) + ', date"></div>' +
+    '<div class="w4"><input data-ag="' + i + '.rh" value="' + esc(g.rh) + '" placeholder="RH%" inputmode="decimal" autocomplete="off" aria-label="Smoked again ' + (i+1) + ', RH percent"></div>' +
+    '<div class="w4"><input data-ag="' + i + '.score" value="' + esc(g.score) + '" placeholder="Score" inputmode="numeric" autocomplete="off" aria-label="Smoked again ' + (i+1) + ', new score"></div>' +
+    '<button type="button" class="small ' + (confirmAg === i ? 'danger' : 'quiet') + '" data-act="rmAgain" data-i="' + i + '" aria-label="Remove smoked again note ' + (i+1) + '">' + (confirmAg === i ? 'Remove?' : '×') + '</button></div>' +
+    '<div class="inline"><div class="grow"><input data-ag="' + i + '.note" value="' + esc(g.note) + '" placeholder="Note (optional)" autocomplete="off" aria-label="Smoked again ' + (i+1) + ', note"></div></div></div>').join('');
+  return h + '<button type="button" class="small quiet" data-act="addAgain" style="margin-top:6px">+ Smoked again</button>' +
+    '<p class="hint" style="margin:6px 0 0">For the same cigar on another day: the date, the humidity and the new score, as at the foot of the notebook page.</p>';
+}
+// The same cigar already has a page: he adds a note there, not a second page.
+function twin(s){
+  const f = x => ['brand', 'line', 'vitola'].map(k => (x[k] || '').trim().toLowerCase());
+  const a = f(s); if (a.some(v => !v)) return null;      // all three, or it is not known to be the same cigar
+  return store.sessions.find(x => x !== s && !x.sample && f(x).every((v, i) => v === a[i])) || null;
+}
+// A page can be turned into a smoked-again note only while it is a new, unfinished page that holds nothing but the
+// cigar's name, the date and the humidity. The name is on the first page already and the date and humidity go into
+// the note, so deleting the page then loses nothing. Anything else on it, and the action is not offered.
+const BARE_OK = ['brand', 'line', 'vitola', 'date', 'rh'];
+function bare(s){
+  return s.status === 'open' && !s.sample && !phBusy && !s.photos.length && !s.again.length && !s.strength.length && !s.brandFirst && !s.storedLt &&
+    !s.buy.Y && !s.buy.N && !s.buy.Box && TEXT.every(f => BARE_OK.includes(f) || !(s[f] || '').trim()) &&
+    s.scores.every(x => !x.v.trim() && !x.c.trim()) && s.pairings.every(p => !p.text.trim() && !p.mark) && s.online.every(o => !o.score.trim() && !o.source.trim() && !o.year.trim());
+}
+function paintTwin(s){
+  const tw = document.getElementById('twin'); if (!tw || view !== 'edit' || cur() !== s) return;
+  const tid = twinKey(s); if (tw.dataset.id !== tid) { confirmTw = false; tw.innerHTML = twinHTML(s); tw.dataset.id = tid; }
+}
+const twinKey = s => { const t = twin(s); return t ? t.id + (bare(s) ? '+' : '') : ''; };
+function twinHTML(s){
+  const t = twin(s); if (!t) return '';
+  return '<div class="twin">No. ' + esc(noText(t)) + ' in the journal is this same cigar. If this is that cigar smoked again, add a “Smoked again” note to its page instead.' +
+    '<div><button type="button" class="small" data-act="open" data-id="' + esc(t.id) + '">Open No. ' + esc(noText(t)) + '</button> ' +
+    (bare(s) ? '<button type="button" class="small' + (confirmTw ? ' danger' : '') + '" data-act="asAgain">' + (confirmTw ? 'Delete this new page (No. ' + esc(noText(s)) + ') and add the note to No. ' + esc(noText(t)) + '?' : 'Record as smoked again on No. ' + esc(noText(t))) + '</button>' : '') + '</div></div>';
+}
+function openOne(){
+  const open = store.sessions.filter(x => x.status === 'open' && !x.sample);
+  return open.find(x => x.id === lastOpenId) || open.sort((a, b) => b.updatedAt - a.updatedAt)[0] || null;
+}
+// Suggestions while typing, from his own earlier entries.
+function listsHTML(cur){
+  const uniq = a => { const m = new Map(); a.forEach(v => { v = (v || '').trim(); if (v && !m.has(v.toLowerCase())) m.set(v.toLowerCase(), v); }); return Array.from(m.values()).slice(0, 150); };
+  const others = store.sessions.filter(x => x !== cur);
+  const dl = (id, a) => '<datalist id="dl-' + id + '">' + uniq(a).map(v => '<option value="' + esc(v) + '"></option>').join('') + '</datalist>';
+  return LISTS.map(f => dl(f, (f === 'cut' ? ['Straight','V-cut','Punch'] : []).concat(others.map(x => x[f])))).join('') +
+    dl('source', ['HW','BMP','CAF'].concat(...others.map(x => x.online.map(o => o.source)))) +
+    dl('pair', [].concat(...others.map(x => x.pairings.map(p => p.text))));
 }
 
 /* ---------- stored for, boxes ---------- */
@@ -532,7 +616,7 @@ function shrink(file){
   });
 }
 async function addPhotos(s, files){
-  phMsg = ''; phBusy++; paintPhotos(s);
+  phMsg = ''; phBusy++; paintPhotos(s); paintTwin(s);
   let failed = 0;
   for (const f of files) {
     const id = uid();
@@ -613,18 +697,19 @@ function csvCell(v){
   return /[",\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
 }
 function shareCSV(){
-  const L = TPL.A.lines;
-  const head = ['No.','Date','Start','End','Minutes','Brand','Blender or maker','Brand 1st','Line','Vitola','Length','Ring gauge','Wrapper','Binder','Filler','Country','Factory','RH%','Cut','Stored for',
-    'Shop','Place','Cost','Currency','Equivalent','Equivalent currency','RRP','Box','Box bought','Box date','Online score','Pairing','Buy again','Strength']
-    .concat(L.map(l => l[0] + ' score'), ['Total'], L.map(l => l[0] + ' comment'), ['Notes','Status']);
+  const COLS = ['Appearance / Construction','Appearance','Construction','Cold / Aroma','1/3','2/3','3/3','Burn / Ash','Draw / Smoke','Impression'];
+  const by = (x, lab, k) => { const i = TPL[x.template].lines.findIndex(l => l[0] === lab); return i < 0 ? '' : (k === 'v' ? x.scores[i].v.trim() : x.scores[i].c); };
+  const head = ['No.','Notebook page','Notebook index no.','Date','Start','End','Minutes','Where smoked','Brand','Blender or maker','Brand 1st','Line','Vitola','Length','Ring gauge','Wrapper','Binder','Filler','Country','Factory','RH%','Cut','Stored for',
+    'Shop','Place','Cost','Currency','Equivalent','Equivalent currency','RRP','Box','Box bought','Box date','Online score','Pairing','Buy again','Strength','Scale']
+    .concat(COLS.map(l => l + ' score'), ['Total'], COLS.map(l => l + ' comment'), ['Smoked again','Notes','Status']);
   const rows = ordered().map(s => {
     const st = scoreState(s), bx = boxOf(s), m = durMin(s);
-    return [s.no, s.date, s.start, s.end, m == null ? '' : m, s.brand, s.blender, s.brandFirst ? 'yes' : '', s.line, s.vitola, s.length, s.ring, s.wrapper, s.binder, s.filler, s.country, s.factory, rhText(s), s.cut, storedText(s),
+    return [s.no, s.page, s.bookNo, s.date, s.start, s.end, m == null ? '' : m, s.where, s.brand, s.blender, s.brandFirst ? 'yes' : '', s.line, s.vitola, s.length, s.ring, s.wrapper, s.binder, s.filler, s.country, s.factory, rhText(s), s.cut, storedText(s),
       s.shop, s.place, s.cost, s.currency, s.eqCost, s.eqCurrency, s.rrp, bx ? boxName(bx) : '', bx ? bx.bought : '', bx ? bx.boxDate : '', onlineText(s),
-      s.pairings.map(p => p.text.trim()).filter(Boolean).join('; '), ['Y','N','Box'].filter(k => s.buy[k]).join(' + '), strengthText(s)]
-      .concat(s.scores.map(x => x.v.trim()), [st.complete ? st.total : ''], s.scores.map(x => x.c), [s.notes, s.sample ? 'sample' : s.status === 'open' ? 'in progress' : 'finished']);
+      s.pairings.map(p => p.text.trim() + (p.mark && p.text.trim() ? ' (good pairing)' : '')).filter(Boolean).join('; '), ['Y','N','Box'].filter(k => s.buy[k]).join(' + '), strengthText(s), TPL[s.template].name]
+      .concat(COLS.map(l => by(s, l, 'v')), [st.complete ? st.total : ''], COLS.map(l => by(s, l, 'c')), [s.again.map(againText).filter(Boolean).join('; '), s.notes, s.sample ? 'sample' : s.status === 'open' ? 'in progress' : 'finished']);
   });
-  download('cigar-journal-share-' + today() + '.csv', '﻿' + [head].concat(rows).map(row => row.map(csvCell).join(',')).join('\r\n') + '\r\n', 'text/csv');
+  download('cigar-journal-share-' + today() + '.csv', '\ufeff' + [head].concat(rows).map(row => row.map(csvCell).join(',')).join('\r\n') + '\r\n', 'text/csv');
 }
 // Restore reads a backup file, checks it the same way saved data is checked, and asks before replacing anything.
 // A photo reference survives only if the file holds a picture for it that this browser can open; the rest are counted.
@@ -778,14 +863,15 @@ function strengthHTML(s, ro){
     const v = i + 1, on = s.strength.includes(v), half = s.strength.includes(v + .5);
     h += '<button type="button" class="sbox' + (on ? ' on' : '') + (half ? ' half' : '') + '" data-act="str" data-v="' + v + '" aria-label="' + esc(strLabel(s, v)) + '"' + (ro ? ' disabled' : '') + '>' + esc(lab) + '</button>';
   });
-  return h + '</div><div class="hint" style="margin-top:4px"' + (ro ? '' : ' id="strhint" aria-live="polite"') + '>' + esc(ro ? strengthText(s) : strHint(s)) + '</div>';
+  return h + '</div><div class="hint" style="margin-top:4px"' + (ro ? '' : ' id="strhint" aria-live="polite"') + '>' + esc(ro ? strengthText(s) : strHint(s)) + '</div>' +
+    (ro ? '' : '<button type="button" class="small quiet" id="sdirbtn" data-act="sdir" style="margin-top:6px"' + (s.strength.length === 2 ? '' : ' hidden') + '>Reverse direction</button>');
 }
 function strLabel(s, v){
   const L = TPL[s.template].strength, on = s.strength.includes(v), half = s.strength.includes(v + .5);
   return L[v-1] + (on ? ', marked' : '') + (half ? ', marked between this and ' + L[v] : '') + (!on && !half ? ', not marked' : '');
 }
 function strHint(s){
-  const tip = 'Tap a box to mark it. Tap it again for between it and the next one.';
+  const tip = 'Tap a box to mark it. Tap it again for between it and the next one. A second mark shows where the strength went.';
   return strMsg || (strengthText(s) ? strengthText(s) + '. ' + tip : tip);
 }
 // One box cycles: not marked -> marked -> between this and the next -> not marked. At most two marks in all.
@@ -801,6 +887,7 @@ function paintStrength(s){
     const v = +b.dataset.v; b.classList.toggle('on', s.strength.includes(v)); b.classList.toggle('half', s.strength.includes(v + .5)); b.setAttribute('aria-label', strLabel(s, v));
   });
   const h = document.getElementById('strhint'); if (h) h.textContent = strHint(s);
+  const rv = document.getElementById('sdirbtn'); if (rv) rv.hidden = s.strength.length !== 2;
 }
 
 /* ---------- list (session log) ---------- */
@@ -813,18 +900,20 @@ function rowsHTML(){
     return '<tr class="row" data-act="open" data-id="' + esc(s.id) + '">' +
       '<td>' + esc(ccode(s.country)) + '</td>' +
       '<td class="n">' + (on ? esc(on.score) : '–') + '</td>' +
-      '<td class="n"><b>' + (st.complete ? esc(st.total) : '…') + '</b></td>' +
+      '<td class="n"><b' + (special(st) ? ' class="star" title="95 or more: an exceptional smoke"' : '') + '>' + (st.complete ? esc(st.total) + (special(st) ? '!' : '') : '…') + '</b></td>' +
       '<td class="c"><button type="button" data-act="open" data-id="' + esc(s.id) + '">' + esc(cigarName(s)) + '</button>' +
         (s.status === 'open' ? ' <span class="tag open">in progress</span>' : '') + (s.sample ? ' <span class="tag">sample</span>' : '') +
-        '<div class="hint">' + esc(dateText(s)) + '</div></td>' +
-      '<td class="n">' + esc(s.no) + '.</td>' +
+        '<div class="hint">' + esc(dateText(s)) + (s.again.length ? ' · smoked again ×' + s.again.length : '') + '</div></td>' +
+      '<td class="n">' + esc(noText(s)) + '.</td>' +
       '<td class="n">' + esc(sizeText(s)) + '</td>' +
       '<td class="n">' + esc(costIn(s, 'AUD')) + '</td>' +
       '<td class="n">' + esc(costIn(s, 'USD')) + '</td></tr>';
   }).join('');
 }
 function vList(){
+  const o = (mode === 'ok' || mode === 'nostorage') ? openOne() : null;
   return topBar((mode === 'unreadable' || mode === 'stale') ? '' : '<button type="button" class="primary" data-act="new">New smoke</button>') +
+    (o ? '<button type="button" class="wide" data-act="resumeOpen" data-id="' + esc(o.id) + '">Back to the smoke in progress: ' + esc(cigarName(o)) + '</button>' : '') +
     '<div class="cell" style="margin-bottom:10px"><input id="q" type="search" placeholder="Find a cigar, wrapper, shop, flavour…" value="' + esc(filter) + '" aria-label="Find a past smoke"></div>' +
     '<div class="scroll"><table><thead><tr><th>Country</th><th class="n">Online</th><th class="n">My score</th><th>Cigar + Descriptor</th><th class="n">No.</th><th class="n">Vitola</th><th class="n">AUD</th><th class="n">USD</th></tr></thead>' +
     '<tbody id="rows">' + rowsHTML() + '</tbody></table></div>' +
@@ -832,25 +921,27 @@ function vList(){
 }
 
 /* ---------- edit (the review page, in his order) ---------- */
-function inp(f, s, ph, extra){ return '<input data-f="' + f + '" id="f-' + f + '" value="' + esc(s[f]) + '" placeholder="' + esc(ph || '') + '" autocomplete="off" ' + (extra || '') + '>'; }
+function inp(f, s, ph, extra){ return '<input data-f="' + f + '" id="f-' + f + '" value="' + esc(s[f]) + '" placeholder="' + esc(ph || '') + '" autocomplete="off" ' + (LISTS.includes(f) ? 'list="dl-' + f + '" ' : '') + (extra || '') + '>'; }
 function cell(f, label, s, ph, extra){ return '<div class="cell">' + inp(f, s, ph, extra) + '<label for="f-' + f + '">' + label + '</label></div>'; }
 function onlineHTML(s){
   return s.online.map((o, i) =>
     '<div class="inline"><div class="w3"><input data-on="' + i + '.score" value="' + esc(o.score) + '" placeholder="88" inputmode="decimal" autocomplete="off" aria-label="Online score ' + (i+1) + '"></div>' +
-    '<div class="grow"><input data-on="' + i + '.source" value="' + esc(o.source) + '" placeholder="Source" autocomplete="off" autocapitalize="characters" aria-label="Source ' + (i+1) + '"></div>' +
+    '<div class="grow"><input data-on="' + i + '.source" value="' + esc(o.source) + '" placeholder="Source" autocomplete="off" list="dl-source" autocapitalize="characters" aria-label="Source ' + (i+1) + '"></div>' +
     '<div class="w4"><input data-on="' + i + '.year" value="' + esc(o.year) + '" placeholder="Year" inputmode="numeric" autocomplete="off" aria-label="Year ' + (i+1) + '"></div>' +
     (s.online.length > 1 ? '<button type="button" class="small quiet" data-act="rmOnline" data-i="' + i + '" aria-label="Remove online score ' + (i+1) + '">×</button>' : '') + '</div>').join('') +
-    '<span class="cap">Online score</span><button type="button" class="small quiet" data-act="addOnline" style="margin-top:6px">+ another score</button>';
+    '<span class="cap">Online score</span><button type="button" class="small quiet" data-act="addOnline" style="margin-top:6px">+ another score</button>' +
+    '<div class="hint" style="margin-top:4px">HW Halfwheel · BMP Blind Man’s Puff · CAF Cigar Aficionado</div>';
 }
 function pairsHTML(s){
   return '<span class="cap" style="margin:0 0 6px">Pairing</span>' +
-    s.pairings.map((p, i) => '<div class="pair"><input data-pt="' + i + '" value="' + esc(p.text) + '" placeholder="Drink" autocomplete="off" aria-label="Pairing ' + (i+1) + '">' +
-      '<button type="button" class="tick small' + (p.mark ? ' on' : '') + '" data-act="markPair" data-i="' + i + '" aria-pressed="' + !!p.mark + '" aria-label="Tick pairing ' + (i+1) + '">✓</button>' +
+    s.pairings.map((p, i) => '<div class="pair"><input data-pt="' + i + '" value="' + esc(p.text) + '" placeholder="Drink" autocomplete="off" list="dl-pair" aria-label="Pairing ' + (i+1) + '">' +
+      '<button type="button" class="tick small' + (p.mark ? ' on' : '') + '" data-act="markPair" data-i="' + i + '" aria-pressed="' + !!p.mark + '" aria-label="Good pairing, drink ' + (i+1) + '">✓</button>' +
       (s.pairings.length > 1 ? '<button type="button" class="small quiet" data-act="rmPair" data-i="' + i + '" aria-label="Remove pairing ' + (i+1) + '">×</button>' : '') + '</div>').join('') +
-    '<button type="button" class="small quiet" data-act="addPair">+ another drink</button>';
+    '<button type="button" class="small quiet" data-act="addPair">+ another drink</button> <span class="hint">✓ marks a good pairing</span>';
 }
 function barHTML(s){
-  return '<button type="button" class="quiet" data-act="back">Session log</button><span class="hint" id="saved" aria-live="polite">' + esc(savedText()) + '</span><span class="sp"></span>' +
+  const o = openOne();
+  return '<button type="button" class="quiet" data-act="back">Session log</button>' + (o && o !== s ? '<button type="button" data-act="resumeOpen" data-id="' + esc(o.id) + '">Back to the smoke in progress</button>' : '') + '<span class="hint" id="saved" aria-live="polite">' + esc(savedText()) + '</span><span class="sp"></span>' +
     (barMsg ? '<span class="hint barmsg" role="alert">' + esc(barMsg) + '</span>' : '') +
     (confirmDel ? '<span class="hint">Delete this entry?</span><button type="button" class="danger" data-act="delYes">Yes, delete</button><button type="button" class="quiet" data-act="delNo">Keep</button>'
       : '<button type="button" class="danger small" data-act="del">Delete</button>' +
@@ -858,15 +949,18 @@ function barHTML(s){
 }
 function vEdit(s){
   const t = TPL[s.template];
-  let h = topBar('<span class="tag' + (s.status === 'open' ? ' open' : '') + '">' + (s.status === 'open' ? 'in progress' : 'finished') + '</span>');
+  let h = topBar('<span class="tag' + (s.status === 'open' ? ' open' : '') + '">' + (s.status === 'open' ? 'in progress' : 'finished') + '</span>' + (t.offset ? '<span class="tag">earlier 9-line scale</span>' : ''));
 
-  h += '<section class="card"><div class="grid3">' +
+  h += '<section class="card"><div class="inline" style="margin-bottom:8px"><span class="x" style="font-size:11px;letter-spacing:.05em;text-transform:uppercase;padding-bottom:12px">Notebook</span>' +
+    '<div class="w5">' + inp('page', s, 'Page', 'inputmode="numeric" aria-label="Notebook page"') + '</div><div class="w5">' + inp('bookNo', s, 'Index no.', 'inputmode="numeric" aria-label="Notebook index number"') + '</div></div>' +
+    '<div id="twin" data-id="' + esc(twinKey(s)) + '">' + twinHTML(s) + '</div><div class="grid3">' +
     '<div class="cell">' + inp('brand', s) + '<label for="f-brand">Brand</label>' +
       '<div class="inline sub"><div class="grow">' + inp('blender', s, 'Blender or maker', 'aria-label="Blender or maker"') + '</div>' +
       '<button type="button" class="small quiet tog' + (s.brandFirst ? ' on' : '') + '" data-act="brandFirst" aria-pressed="' + !!s.brandFirst + '">Brand 1st</button></div></div>' +
     cell('line', 'Line', s) +
     '<div class="cell"><div class="inline"><div class="grow">' + inp('vitola', s, 'Robusto') + '</div><div class="w4">' + inp('length', s, '5 1/4', 'aria-label="Length in inches"') + '</div><span class="x">×</span><div class="w3">' + inp('ring', s, '50', 'inputmode="numeric" aria-label="Ring gauge"') + '</div></div><label for="f-vitola">Vitola</label></div>' +
-    cell('wrapper', 'Wrapper', s, 'Ecu. Ct Shade') + cell('binder', 'Binder', s) + cell('filler', 'Filler', s) +
+    cell('wrapper', 'Wrapper', s, 'Ecu. Ct Shade') + cell('binder', 'Binder', s) +
+    '<div class="cell"><div class="inline"><div class="grow">' + inp('filler', s) + '</div><button type="button" class="small quiet" data-act="sameBinder" aria-label="Filler: same as binder">〃 binder</button></div><label for="f-filler">Filler</label></div>' +
     cell('country', 'Country', s, 'Nic.') + cell('factory', 'Factory', s) +
     '<div class="cell"><div class="inline"><div class="w4' + (rhBad(s) ? ' bad' : '') + '" id="rhwrap">' + inp('rh', s, '62', 'inputmode="decimal" aria-label="RH percent" aria-describedby="rhhint"') + '</div><div class="grow">' + inp('cut', s, 'Straight', 'aria-label="Cut"') + '</div></div>' +
       '<div class="inline"><button type="button" class="small quiet tog' + (s.storedLt ? ' on' : '') + '" data-act="storedLt" aria-pressed="' + !!s.storedLt + '" aria-label="Stored for less than">&lt;</button>' +
@@ -885,7 +979,8 @@ function vEdit(s){
       '<div class="inline"><span class="x tl">Start</span><div class="grow">' + inp('start', s, '', 'type="time" aria-label="Start time"') + '</div><button type="button" class="small quiet" data-act="startNow" aria-label="Set start time to now">Now</button></div>' +
       '<div class="inline"><span class="x tl">End</span><div class="grow">' + inp('end', s, '', 'type="time" aria-label="End time"') + '</div><button type="button" class="small quiet" data-act="endNow" aria-label="Set end time to now">Now</button></div>' +
       '<div class="hint" id="dur" aria-live="polite">' + esc(durText(durMin(s))) + '</div>' +
-      '<label for="f-date">Date, Duration</label></div>' +
+      inp('where', s, 'Where smoked', 'aria-label="Where smoked"') +
+      '<label for="f-date">Date, Duration, Place</label></div>' +
 
     '<div class="cell" id="online">' + onlineHTML(s) + '</div></div></section>';
 
@@ -904,6 +999,8 @@ function vEdit(s){
     '<div style="margin-top:14px" id="str">' + strengthHTML(s) + '</div>' +
     '<div class="totalrow"><div class="hint" id="tothint" aria-live="polite">' + esc(totalHint(s)) + '</div><div class="total" id="total">' + esc(totalText(s)) + '</div></div></section>';
 
+  h += '<section class="card" id="again">' + againHTML(s) + '</section>';
+  h += '<div id="lists">' + listsHTML(s) + '</div>';
   h += '<div class="bar" id="bar">' + barHTML(s) + '</div>';
   return h;
 }
@@ -916,22 +1013,26 @@ function vRead(s){
     [s.cost, s.currency].filter(Boolean).join(' ') + (s.eqCost ? ' (' + [s.eqCost, s.eqCurrency].filter(Boolean).join(' ') + ')' : '') + (s.rrp ? ' (RRP ' + s.rrp + ')' : '')].filter(x => x.trim()).join(', ');
   const when = [dateText(s), (s.start || s.end) ? (s.start || '?') + '–' + (s.end || '?') : '', durText(durMin(s))].filter(Boolean).join(', ');
   const pairs = s.pairings.filter(p => p.text.trim());
-  let h = topBar('<span class="tag' + (s.status === 'open' ? ' open' : '') + '">' + (s.status === 'open' ? 'in progress' : 'finished') + '</span>' + (s.sample ? '<span class="tag">sample</span>' : ''));
-  h += '<div class="ro"><section class="card"><div class="grid3">' +
+  let h = topBar('<span class="tag' + (s.status === 'open' ? ' open' : '') + '">' + (s.status === 'open' ? 'in progress' : 'finished') + '</span>' + (s.sample ? '<span class="tag">sample</span>' : '') + (t.offset ? '<span class="tag">earlier 9-line scale</span>' : '') + (special(scoreState(s)) ? '<span class="tag">exceptional: 95+</span>' : ''));
+  h += '<div class="ro"><section class="card">' + (nbText(s) ? '<p class="hint" style="margin:0 0 8px">' + esc(nbText(s)) + '</p>' : '') + '<div class="grid3">' +
     '<div class="cell"><div class="v">' + (esc(s.brand) || '&nbsp;') + (s.blender.trim() ? ' <span class="hint">' + esc(s.blender.trim()) + '</span>' : '') +
       (s.brandFirst ? ' <span class="tag">brand 1st</span>' : '') + '</div><span class="cap">Brand</span></div>' + rc(s.line, 'Line') + rc([s.vitola, sizeText(s)].filter(Boolean).join(', '), 'Vitola') +
     rc(s.wrapper, 'Wrapper') + rc(s.binder, 'Binder') + rc(s.filler, 'Filler') +
     rc(s.country, 'Country') + rc(s.factory, 'Factory') + rc([rhText(s) || '—', s.cut || '—', storedText(s) || '—'].join(', '), 'RH%, Cut, Stored for') +
-    rc([cost, boxText(s)].filter(Boolean).join('; '), 'From, Cost') + rc(when, 'Date, Duration') + rc(onlineText(s), 'Online score') + '</div></section>' +
+    rc([cost, boxText(s)].filter(Boolean).join('; '), 'From, Cost') + rc([when, s.where.trim()].filter(Boolean).join(', '), 'Date, Duration, Place') + rc(onlineText(s), 'Online score') + '</div></section>' +
     '<section class="card"><div class="two"><div><h2>Notes</h2><p>' + (esc(s.notes) || '—') + '</p></div><div><h2>Memory</h2><p>' + (esc(s.memory) || '—') + '</p></div></div></section>' +
     '<section class="card"><div class="boxrow"><div class="pairbox"><span class="cap" style="margin:0 0 4px">Pairing</span>' +
-      (pairs.length ? pairs.map(p => '<p>' + esc(p.text) + (p.mark ? ' <span style="color:var(--ok)" aria-label="ticked">✓</span>' : '') + '</p>').join('') : '<p>—</p>') + '</div><div class="buy">' + buyHTML(s, true) + '</div></div></section>' +
+      (pairs.length ? pairs.map(p => '<p>' + esc(p.text) + (p.mark ? ' <span style="color:var(--ok)" aria-label="good pairing">✓ good pairing</span>' : '') + '</p>').join('') : '<p>—</p>') + '</div><div class="buy">' + buyHTML(s, true) + '</div></div></section>' +
     (s.photos.length ? '<section class="card">' + photosHTML(s, true) + '</section>' : '') +
     '<section class="card">' + t.lines.map(([lab, max], i) =>
       '<div class="line"><div class="lab">' + esc(lab) + '</div><div class="sc">' + (s.scores[i].v.trim() === '' ? '–' : esc(s.scores[i].v.trim())) + '/' + max + '</div><div><p style="margin:0">' + esc(s.scores[i].c) + '</p></div></div>').join('') +
       '<div style="margin-top:14px">' + strengthHTML(s, true) + '</div>' +
-      '<div class="totalrow"><div class="hint">' + esc(totalHint(s)) + '</div><div class="total">' + esc(totalText(s)) + '</div></div></section></div>';
-  h += '<div class="bar"><button type="button" class="quiet" data-act="back">Session log</button><span class="sp"></span><button type="button" class="primary" data-act="edit">' + (s.status === 'open' ? 'Keep logging' : 'Edit') + '</button></div>';
+      '<div class="totalrow"><div class="hint">' + esc(totalHint(s)) + '</div><div class="total">' + esc(totalText(s)) + '</div></div></section>' +
+      (s.again.length ? '<section class="card">' + againHTML(s, true) + '</section>' : '') + '</div>';
+  const o = openOne();
+  h += '<div class="bar"><button type="button" class="quiet" data-act="back">Session log</button>' +
+    (o && o !== s ? '<button type="button" data-act="resumeOpen" data-id="' + esc(o.id) + '">Back to the smoke in progress</button>' : '') +
+    '<span class="sp"></span><button type="button" class="quiet" data-act="againNow">Smoked again</button><button type="button" class="primary" data-act="edit">' + (s.status === 'open' ? 'Keep logging' : 'Edit') + '</button></div>';
   return h;
 }
 
@@ -951,7 +1052,8 @@ function render(keepScroll){
 }
 function go(v, id){
   view = v; if (id !== undefined) curId = id;
-  confirmDel = false; confirmBox = false; confirmPh = ''; strMsg = ''; note = ''; barMsg = ''; phMsg = ''; toolMsg = ''; pending = null; pickGen++;
+  confirmDel = false; confirmBox = false; confirmPh = ''; confirmAg = -1; confirmTw = false;
+  { const c = cur(); if (v === 'edit' && c && c.status === 'open' && !c.sample) { lastOpenId = c.id; try { sessionStorage.setItem(KEY + '.lastOpen', c.id); } catch (e) {} } } strMsg = ''; note = ''; barMsg = ''; phMsg = ''; toolMsg = ''; pending = null; pickGen++;
   mark(); render(false);
 }
 function part(id, html){ const el = document.getElementById(id); if (el) el.innerHTML = html; return el; }
@@ -962,6 +1064,7 @@ function refresh(s){
   const rw = document.getElementById('rhwrap'); if (rw) rw.classList.toggle('bad', rhBad(s));
   const sw = document.getElementById('stwrap'); if (sw) sw.classList.toggle('bad', storedBad(s));
   set('rhhint', headHint(s));
+  paintTwin(s);
 }
 
 function onInput(e){
@@ -974,6 +1077,10 @@ function onInput(e){
   else if (d.sc != null) { s.scores[+d.sc].c = t.value; fit(t); }
   else if (d.on) { const [i, k] = d.on.split('.'); s.online[+i][k] = t.value; }
   else if (d.pt != null) s.pairings[+d.pt].text = t.value;
+  else if (d.ag) {
+    const [gi, k] = d.ag.split('.'), g = s.again[+gi]; if (!g || !AGAINF.includes(k)) return;
+    g[k] = t.value;
+  }
   else if (d.pl != null) { if (!s.photos[+d.pl]) return; s.photos[+d.pl].label = t.value; }
   else if (d.bx) {
     const bx = boxOf(s); if (!bx || !BOXF.includes(d.bx)) return;
@@ -1037,10 +1144,19 @@ function onClick(e){
   if (a === 'restoreNo') { pending = null; pickGen++; return render(true); }
   if (a === 'restoreYes') { doRestore(); return; }
   if (a === 'zoom') { zoom(b.dataset.pid); return; }
+  if (a === 'resumeOpen') { if (store.sessions.some(x => x.id === b.dataset.id)) return go('edit', b.dataset.id); return; }
   if (a === 'open') return go('read', b.dataset.id);
   if (a === 'back') return go('list');
   if (!s) return;
   if (a === 'edit') return go('edit');
+  if (a === 'againNow') {                                  // from the page: add the note and go straight to it
+    if (view !== 'read') return;
+    s.again.push({ date: today(), rh: '', score: '', note: '' });
+    if (!touch(s) && mode !== 'ok') { s.again.pop(); return; }
+    go('edit');
+    const el = app.querySelector('[data-ag="' + (s.again.length - 1) + '.rh"]'); if (el) { el.scrollIntoView({ block: 'center' }); el.focus(); }
+    return;
+  }
   if (a === 'finish' || a === 'view') {
     if (view !== 'edit') return;
     const badLine = TPL[s.template].lines.findIndex((_, i) => lineBad(s, i));
@@ -1071,6 +1187,44 @@ function onClick(e){
   if (view !== 'edit') return;
   const i = +b.dataset.i;
   let focus = null;
+  if (a === 'sdir') {
+    if (s.strength.length === 2) { s.sdir = s.sdir === 'up' ? 'down' : 'up'; strMsg = ''; touch(s); paintStrength(s); }
+    return;
+  }
+  if (a === 'asAgain') {                                   // this new page is really an earlier cigar smoked again
+    const t = twin(s); if (!t || !bare(s)) return;         // only a new, empty page can be given up
+    if (!confirmTw) { confirmTw = true; const tw = document.getElementById('twin'); if (tw) tw.innerHTML = twinHTML(s); return; }
+    confirmTw = false;
+    const at = store.sessions.indexOf(s), g = { date: s.date, rh: s.rh, score: '', note: '' }, stamp = t.updatedAt;   // the date as written, even if blank
+    t.again.push(g); store.sessions.splice(at, 1); t.updatedAt = Date.now();
+    if (!save()) {                                         // one save for both, or neither
+      store.sessions.splice(at, 0, s); t.again.pop(); t.updatedAt = stamp;
+      if (mode === 'ok') { note = 'That could not be saved, so nothing was changed.'; const tw = document.getElementById('twin'); if (tw) tw.innerHTML = twinHTML(s); paint(); }
+      return;
+    }
+    s.photos.forEach(p => { dropPhoto(p.id); });
+    go('edit', t.id);
+    const el = app.querySelector('[data-ag="' + (t.again.length - 1) + '.score"]'); if (el) { el.scrollIntoView({ block: 'center' }); el.focus(); }
+    return;
+  }
+  if (a === 'sameBinder') {
+    s.filler = s.binder; const el = document.getElementById('f-filler'); if (el) el.value = s.filler;
+    touch(s); return;
+  }
+  if (a === 'addAgain') {
+    confirmAg = -1; s.again.push({ date: today(), rh: '', score: '', note: '' }); touch(s);
+    if (mode === 'stale') return;
+    part('again', againHTML(s));
+    const el = app.querySelector('[data-ag="' + (s.again.length - 1) + '.rh"]'); if (el) el.focus();
+    return;
+  }
+  if (a === 'rmAgain') {
+    const g = s.again[i]; if (!g) return;
+    if (confirmAg !== i) confirmAg = i;
+    else { confirmAg = -1; s.again.splice(i, 1); if (!touch(s) && mode !== 'ok') s.again.splice(i, 0, g); }
+    if (mode !== 'stale') part('again', againHTML(s));
+    return;
+  }
   if (a === 'brandFirst' || a === 'storedLt') {
     s[a] = !s[a]; touch(s); b.classList.toggle('on', s[a]); b.setAttribute('aria-pressed', String(s[a])); refresh(s); return;
   }
@@ -1107,8 +1261,13 @@ function onClick(e){
   else if (a === 'markPair') { s.pairings[i].mark = !s.pairings[i].mark; touch(s); b.classList.toggle('on', s.pairings[i].mark); b.setAttribute('aria-pressed', String(s.pairings[i].mark)); }
   else if (a === 'buy') { const k = b.dataset.k; s.buy[k] = !s.buy[k]; touch(s); b.classList.toggle('on', s.buy[k]); b.setAttribute('aria-pressed', String(s.buy[k])); }
   else if (a === 'str') {
+    const was = s.strength.slice();
     strMsg = tapStrength(s, +b.dataset.v) ? '' : 'Two marks already. Tap one of them to remove it first.';
-    if (!strMsg) touch(s);
+    if (!strMsg) {
+      if (s.strength.length < 2) s.sdir = '';
+      else if (was.length === 1) s.sdir = s.strength.find(v => v !== was[0]) > was[0] ? 'up' : 'down';   // the first mark is where it started
+      touch(s);
+    }
     paintStrength(s);
   }
   if (mode === 'stale') return;
@@ -1129,6 +1288,7 @@ window.addEventListener('storage', e => { if (e.key === KEY || e.key === null) e
 window.addEventListener('beforeunload', e => { if ((mode === 'ok' && dirty) || (mode === 'nostorage' && volatile)) { e.preventDefault(); e.returnValue = ''; } });
 
 load();
+try { lastOpenId = sessionStorage.getItem(KEY + '.lastOpen'); } catch (e) {}   // only a preference: openOne() checks it against the entries
 resume();
 render(false);
 })();
