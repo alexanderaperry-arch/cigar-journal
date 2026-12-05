@@ -28,7 +28,7 @@ button.primary{background:var(--ink);color:#fff}
 button.quiet{border-color:var(--rule);color:var(--text)}
 button.danger{border-color:var(--warn);color:var(--warn)}
 button.small{padding:2px 10px;font-size:14px}
-button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #7c8cf0;outline-offset:1px}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,.filebtn:focus-within{outline:3px solid #7c8cf0;outline-offset:1px}
 .card{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px;margin:0 0 12px}
 .warn{background:#fff3e6;border:1px solid var(--warn);color:var(--warn);border-radius:6px;padding:8px 10px;margin:0 0 12px;font-size:14px}
 .warn button{margin:6px 6px 0 0}
@@ -37,8 +37,8 @@ h2{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink)
 .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 14px}
 .span2{grid-column:span 2}
 .cell{min-width:0}
-.cell>label,.cap{display:block;font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);margin-top:2px}
-input,textarea{font:inherit;color:var(--ink);background:transparent;border:0;border-bottom:1.5px solid var(--ink);
+.cell>label,#box>label,.cap{display:block;font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);margin-top:2px}
+input,textarea,select{font:inherit;color:var(--ink);background:transparent;border:0;border-bottom:1.5px solid var(--ink);
   border-radius:0;width:100%;min-width:0;padding:6px 2px;min-height:var(--tap)}
 textarea.cm{display:block;resize:none;overflow:hidden;line-height:1.3;padding-top:11px}
 textarea:not(.cm){border:1.5px solid var(--rule);border-radius:4px;padding:8px;min-height:92px;resize:vertical;background:var(--card)}
@@ -98,6 +98,21 @@ td.c button:focus-visible{outline:3px solid #7c8cf0}
 .ro .line{grid-template-columns:7.2em 3.6em minmax(0,1fr);align-items:baseline}
 .ro .line .lab{padding-bottom:0}
 .ro .sc{color:var(--ink);font-weight:700}
+.sub{margin-top:6px}
+.tog{flex:0 0 auto;white-space:nowrap}
+.tog.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.filebtn{display:inline-flex;align-items:center;position:relative;overflow:hidden;min-height:var(--tap);padding:6px 14px;cursor:pointer;
+  color:var(--text);background:var(--card);border:1.5px solid var(--rule);border-radius:6px}
+.filebtn input{position:absolute;left:0;top:0;width:1px;height:1px;opacity:0;min-height:0;padding:0;border:0}
+.tools{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.photos{display:flex;flex-wrap:wrap;gap:10px}
+.ph{width:104px}
+.pbtn{all:unset;display:block;cursor:zoom-in}
+.pbtn:focus-visible{outline:3px solid #7c8cf0}
+.ph img{display:block;width:104px;height:104px;object-fit:cover;border:1.5px solid var(--ink);border-radius:2px;background:#ece8da;font-size:11px;color:var(--muted)}
+.ph select{font-size:14px;min-height:36px;padding:2px}
+#lightbox{all:unset;position:fixed;top:0;right:0;bottom:0;left:0;background:rgba(0,0,0,.9);display:flex;align-items:center;justify-content:center;z-index:10;cursor:zoom-out}
+#lightbox img{max-width:100%;max-height:100%}
 @media (max-width:560px){
   .grid3{grid-template-columns:1fr}
   .span2{grid-column:auto}
@@ -118,9 +133,22 @@ td.c button:focus-visible{outline:3px solid #7c8cf0}
 <script>
 (function(){
 'use strict';
-/* Cigar Journal prototype (PRD v0.3.1, stage 1).
+/* Cigar Journal prototype (PRD v0.4, stage 1).
    One file, no network, data in this browser's local storage only.
    Scope: log a smoke on the Format A page in the keeper's order and labels, and a session log shaped like his index.
+   Added for PRD v0.4: blender note and "brand 1st" mark, "Stored for" as a number and unit, a box record,
+   band photos, a private backup file with restore, and a share copy that leaves Memory out.
+
+   Photos are kept beside the journal in this browser's IndexedDB; the journal holds only each photo's id and label.
+   A photo is stored first and referenced second, and removed from the journal first and deleted second, so the
+   journal never points at a photo that was not stored. A photo nobody points at is harmless and is left alone.
+
+   Restore never reuses a photo id from the file: each restored photo is stored under a new id of its own, so nothing
+   already in this browser is overwritten or shared. A photo the file does not hold is dropped from the restored
+   entry and counted in the question the user answers. The page is locked while a restore runs.
+
+   Known limit: the check before a write and the write itself are two steps, so two tabs saving in the very same
+   instant could both pass. Every other overlap is caught, and the tab that saved second goes read-only.
 
    Storage rules (the journal must never be overwritten by accident):
    - The sample entry is seeded only when the storage key is absent.
@@ -138,14 +166,22 @@ const TPL = { A: {
   strength: ['Mild','Mellow','Med','Med-Bold','Bold']
 }};
 const TEXT = ['brand','line','vitola','length','ring','wrapper','binder','filler','country','factory','rh','cut','stored',
-  'shop','place','cost','currency','eqCost','eqCurrency','rrp','date','start','end','notes','memory'];
+  'shop','place','cost','currency','eqCost','eqCurrency','rrp','date','start','end','notes','memory',
+  'blender','storedN','storedU','boxId'];
+const UNITS = ['','days','weeks','months','years'];
+const UNIT_OF = new Map([['d','days'],['day','days'],['days','days'],['w','weeks'],['wk','weeks'],['wks','weeks'],['week','weeks'],['weeks','weeks'],
+  ['m','months'],['mo','months'],['mos','months'],['mth','months'],['mths','months'],['month','months'],['months','months'],
+  ['y','years'],['yr','years'],['yrs','years'],['year','years'],['years','years']]);
+const BOXF = ['label','shop','bought','boxDate'];
+const PLABELS = ['Band','Cigar','Ash','Other'];
+const PDB = 'cigarJournal.proto.photos';
 const STRENGTHS = [1,1.5,2,2.5,3,3.5,4,4.5,5];
 
 // Country codes seen in his index, matched exactly. Anything else shows its first two letters.
 const CODES = new Map([['nic','N'],['nicaragua','N'],['hon','H'],['honduras','H'],['cub','C'],['cuba','C'],
   ['per','P'],['peru','P'],['dr','DR'],['dom','DR'],['dom rep','DR'],['dominican republic','DR']]);
 
-let store = { v: 1, sessions: [], seeded: true, lastNo: 0 };
+let store = { v: 1, sessions: [], boxes: [], seeded: true, lastNo: 0 };
 let mode = 'ok';            // 'ok' | 'nostorage' | 'unreadable' | 'stale'
 let dirty = false;          // the last write failed; memory is ahead of storage
 let volatile = false;       // something was entered while the browser refused storage altogether
@@ -153,6 +189,10 @@ let lastRaw = null;         // the exact text this tab last read from or wrote t
 let note = '';              // one-off message for the banner
 let barMsg = '';            // one-off message beside the Finish button
 let view = 'list', curId = null, filter = '', confirmDel = false, savedAt = '', strMsg = '';
+let toolMsg = '', pending = null, confirmBox = false, confirmPh = '', phMsg = '', phBusy = 0;
+let pickGen = 0;            // counts backup files chosen, so a slow read of an earlier file cannot replace a later one
+let busy = false;           // a restore is running: nothing else may change the journal until it ends
+const BKEY = KEY + '.backupAt', ASIDE = KEY + '.before-restore';
 
 const app = document.getElementById('app');
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -169,6 +209,7 @@ function blank(){
   s.pairings = [{text:'', mark:false}];
   s.buy = {Y:false, N:false, Box:false};
   s.scores = TPL.A.lines.map(() => ({v:'', c:''}));
+  s.brandFirst = false; s.storedLt = false; s.photos = [];
   s.strength = [];
   return s;
 }
@@ -178,7 +219,7 @@ function sample(){
   Object.assign(s, { sample: true, status: 'done',
     brand:'Tatuaje', line:'Cabaiguan', vitola:'Robusto Extra', length:'5 1/4', ring:'50',
     wrapper:'Ecu. Ct Shade', binder:'Nic. (Habano seed)', filler:'Nic. (Habano seed)',
-    country:'Nic.', factory:'MF Factory, Estelí', rh:'', cut:'Straight', stored:'3 days',
+    country:'Nic.', factory:'MF Factory, Estelí', rh:'', cut:'Straight', stored:'', storedN:'3', storedU:'days',
     shop:'HHLC', place:'', cost:'8.99', currency:'USD',
     date:'2026-09-05', start:'13:20', end:'14:25',
     online:[{score:'88', source:'HW', year:''}],
@@ -242,6 +283,16 @@ function normSession(x){
     if (Array.isArray(st) && st.length <= 2 && st.every(v => STRENGTHS.includes(v)) && new Set(st).size === st.length) s.strength = st.slice().sort((p, q) => p - q);
     else bad = true;
   }
+  s.brandFirst = bool(x, 'brandFirst');
+  s.storedLt = bool(x, 'storedLt');
+  if (!UNITS.includes(s.storedU)) bad = true;
+  // An entry written before "Stored for" became a number and a unit: read "3 days" or "<2wk" into the new fields.
+  // Text that does not read that way stays as it was written.
+  if (!has(x, 'storedN') && !has(x, 'storedU') && !has(x, 'storedLt')) {
+    const ps = parseStored(s.stored);
+    if (ps) { s.storedLt = ps.lt; s.storedN = ps.n; s.storedU = ps.u; s.stored = ''; }
+  }
+  s.photos = list('photos').map(ph => { const id = str(ph, 'id'); if (!id) bad = true; return Object.assign(keep(ph), { id, label: str(ph, 'label') }); });
   return bad ? null : s;
 }
 // Numbers are never reused: lastNo remembers the highest ever given, even after that entry is deleted.
@@ -266,10 +317,22 @@ function normStore(d){
     }
     seen.add(s.id); out.sessions.push(s);
   }
+  out.boxes = [];
+  if (own('boxes')) {
+    if (!Array.isArray(d.boxes)) return null;
+    const ids = new Set();
+    for (const b of d.boxes) {
+      if (!b || typeof b !== 'object' || Array.isArray(b) || typeof b.id !== 'string' || !b.id || ids.has(b.id)) return null;
+      const nb = keep(b);
+      for (const k of BOXF) { const v = Object.prototype.hasOwnProperty.call(b, k) ? b[k] : undefined; if (v === undefined) nb[k] = ''; else if (typeof v === 'string') nb[k] = v; else return null; }
+      ids.add(b.id); out.boxes.push(nb);
+    }
+  }
   // Entries saved before numbering existed get their numbers once, in smoking order.
   out.sessions.filter(s => s.no == null).sort((a, b) => sortKey(a).localeCompare(sortKey(b)) || a.createdAt - b.createdAt)
     .forEach(s => { s.no = nextNo(out); });
   out.lastNo = highNo(out);
+  if (!Number.isSafeInteger(out.lastNo)) return null;            // numbering has run out of whole numbers: not something to save
   return out;
 }
 function readStore(){
@@ -384,7 +447,299 @@ function strengthText(s){
 }
 function hay(s){
   return [s.brand, s.line, s.vitola, s.wrapper, s.binder, s.filler, s.country, s.factory, s.shop, s.place, s.date,
-    dateText(s), s.notes, s.memory, onlineText(s)].concat(s.pairings.map(p => p.text), s.scores.map(x => x.c)).join(' ').toLowerCase();
+    dateText(s), s.notes, s.memory, onlineText(s), s.blender, storedText(s), boxOf(s) ? boxName(boxOf(s)) : ''].concat(s.pairings.map(p => p.text), s.scores.map(x => x.c)).join(' ').toLowerCase();
+}
+
+/* ---------- stored for, boxes ---------- */
+function parseStored(t){
+  const m = /^(<)?\s*(\d{1,3}(?:\.\d)?)\s*([a-z]+)\.?$/i.exec((t || '').trim()); if (!m) return null;
+  const u = UNIT_OF.get(m[3].toLowerCase()); return u ? { lt: !!m[1], n: m[2], u } : null;
+}
+// "Stored for" is either empty or a number with a unit. A unit or a "<" on its own says nothing, so it is flagged too.
+function storedBad(s){
+  const n = (s.storedN || '').trim();
+  if (!n) return !!(s.storedU || s.storedLt);
+  return !/^\d{1,3}(\.\d)?$/.test(n) || !s.storedU;
+}
+function storedText(s){
+  const n = (s.storedN || '').trim();
+  if (!n) return (s.stored || '').trim();
+  return (s.storedLt ? '<' : '') + n + (s.storedU ? ' ' + (Number(n) === 1 ? s.storedU.slice(0, -1) : s.storedU) : '');
+}
+function headHint(s){
+  return rhBad(s) ? 'RH is a number from 0 to 100, one decimal at most.' : storedBad(s) ? '“Stored for” needs a number, such as 3 or 1.5, and a unit.' : '';
+}
+const boxOf = s => (s.boxId && store.boxes.find(b => b.id === s.boxId)) || null;
+const boxName = b => (b.label || '').trim() || 'Unnamed box';
+function boxText(s){
+  const b = boxOf(s); if (!b) return '';
+  return 'Box: ' + boxName(b) + (b.shop.trim() ? ', ' + b.shop.trim() : '') + (b.bought ? ', bought ' + b.bought : '') + (b.boxDate.trim() ? ', box date ' + b.boxDate.trim() : '');
+}
+function boxHTML(s){
+  const b = boxOf(s), n = b ? store.sessions.filter(x => x.boxId === b.id).length : 0;
+  let h = '<select data-box="pick" id="f-box" aria-label="Box this cigar came from"><option value="">Single (no box)</option>' +
+    store.boxes.map(x => '<option value="' + esc(x.id) + '"' + (b === x ? ' selected' : '') + '>' + esc(boxName(x)) + '</option>').join('') +
+    '<option value="+">+ New box…</option></select><label for="f-box">Box</label>';
+  if (!b) return h;
+  const bi = (k, ph, extra) => '<input data-bx="' + k + '" value="' + esc(b[k]) + '" placeholder="' + esc(ph) + '" autocomplete="off" aria-label="' + esc(ph || 'Box bought on') + '" ' + (extra || '') + '>';
+  h += '<div class="inline"><div class="grow">' + bi('label', 'Box label') + '</div></div>' +
+    '<div class="inline"><div class="grow">' + bi('shop', 'Box bought from') + '</div></div>' +
+    '<div class="inline"><span class="x tl">Bought</span><div class="grow">' + bi('bought', '', 'type="date"') + '</div></div>' +
+    '<div class="inline"><div class="grow">' + bi('boxDate', 'Box date or code, if known') + '</div></div>' +
+    (n > 1 ? '<div class="hint">These box details are shared by ' + n + ' smokes.</div>'
+      : '<button type="button" class="small ' + (confirmBox ? 'danger' : 'quiet') + '" data-act="delBox" style="margin-top:6px">' + (confirmBox ? 'Delete this box?' : 'Delete this box') + '</button>');
+  return h;
+}
+
+/* ---------- photos ---------- */
+const pCache = new Map(); let dbP = null;
+function pdb(){
+  if (!dbP) dbP = new Promise((res, rej) => {
+    let q; try { q = indexedDB.open(PDB, 1); } catch (e) { return rej(e); }
+    q.onupgradeneeded = () => { q.result.createObjectStore('p'); };
+    q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); q.onblocked = () => rej(new Error('blocked'));
+  });
+  return dbP;
+}
+function pTx(write, fn){
+  return pdb().then(d => new Promise((res, rej) => {
+    const t = d.transaction('p', write ? 'readwrite' : 'readonly'), q = fn(t.objectStore('p'));
+    t.oncomplete = () => res(q.result); t.onerror = t.onabort = () => rej(t.error || new Error('photo store'));
+  }));
+}
+const pGet = id => pCache.has(id) ? Promise.resolve(pCache.get(id)) : pTx(false, o => o.get(id)).then(v => { if (typeof v === 'string') pCache.set(id, v); return v; });
+const pPut = (id, v) => pTx(true, o => o.add(v, id)).then(() => { pCache.set(id, v); });   // add, never put: an id already in use fails instead of being written over
+const pDel = id => { pCache.delete(id); return pTx(true, o => o.delete(id)).catch(() => {}); };
+// Delete a photo's file only when no entry points at it any more.
+function dropPhoto(id){ if (!store.sessions.some(x => x.photos.some(p => p.id === id))) pDel(id); }
+function decodes(v){ return new Promise(res => { const im = new Image(); im.onload = () => res(im.naturalWidth > 0); im.onerror = () => res(false); im.src = v; }); }
+// A photo is redrawn no larger than 1400 px on its long side and kept as a JPEG, so a phone photo stays small.
+function shrink(file){
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(file), im = new Image();
+    im.onload = () => {
+      try {
+        const k = Math.min(1, 1400 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(im.naturalWidth * k)); c.height = Math.max(1, Math.round(im.naturalHeight * k));
+        c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+        const out = c.toDataURL('image/jpeg', .82);
+        if (!/^data:image\/jpeg;base64,/.test(out)) throw new Error('not drawn');
+        res(out);
+      } catch (e) { rej(e); } finally { URL.revokeObjectURL(url); }
+    };
+    im.onerror = () => { URL.revokeObjectURL(url); rej(new Error('not a picture')); };
+    im.src = url;
+  });
+}
+async function addPhotos(s, files){
+  phMsg = ''; phBusy++; paintPhotos(s);
+  let failed = 0;
+  for (const f of files) {
+    const id = uid();
+    try {
+      const data = await shrink(f);
+      await pPut(id, data);
+      if (busy || mode === 'stale' || mode === 'unreadable' || !store.sessions.includes(s)) { await pDel(id); break; }   // a restore began, or the entry is gone
+      s.photos.push({ id, label: 'Band' });
+      if (!touch(s) && mode !== 'ok') { s.photos.pop(); await pDel(id); break; }   // this tab may no longer write: take the photo back out
+    } catch (e) { failed++; }
+  }
+  phBusy--;
+  if (failed) phMsg = failed + (failed > 1 ? ' photos' : ' photo') + ' could not be added.';
+  paintPhotos(s); settle();
+}
+function photosHTML(s, ro){
+  let h = '<h2>Bands and photos</h2>';
+  if (s.photos.length) h += '<div class="photos">' + s.photos.map((p, i) =>
+    '<div class="ph"><button type="button" class="pbtn" data-act="zoom" data-pid="' + esc(p.id) + '" aria-label="Open ' + esc(p.label || 'photo') + ' photo ' + (i+1) + '"><img data-pid="' + esc(p.id) + '" alt="' + esc(p.label || 'Photo') + ' ' + (i+1) + '"></button>' +
+    (ro ? '<span class="cap">' + esc(p.label) + '</span>'
+      : '<select data-pl="' + i + '" aria-label="What photo ' + (i+1) + ' shows">' + PLABELS.concat(PLABELS.includes(p.label) ? [] : [p.label]).map(l => '<option' + (l === p.label ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select>' +
+        '<button type="button" class="small ' + (confirmPh === p.id ? 'danger' : 'quiet') + '" data-act="rmPhoto" data-i="' + i + '">' + (confirmPh === p.id ? 'Remove?' : 'Remove') + '</button>') + '</div>').join('') + '</div>';
+  if (!ro) h += '<div class="sub"><label class="filebtn"><input type="file" accept="image/*" multiple data-file="photo">+ Add photo</label> <span class="hint" id="phmsg" role="status">' + esc(phBusy ? 'Adding…' : phMsg) + '</span></div>';
+  return h;
+}
+function paintPhotos(s){ if (view === 'edit' && cur() === s && mode !== 'stale') { part('photos', photosHTML(s)); hydrate(); } }
+function hydrate(){
+  app.querySelectorAll('img[data-pid]').forEach(im => {
+    if (im.getAttribute('src')) return;
+    pGet(im.dataset.pid).then(v => { if (typeof v !== 'string') throw new Error('gone'); im.src = v; })
+      .catch(() => { im.alt = 'Photo not found in this browser'; });
+  });
+}
+function zoom(id){
+  pGet(id).then(v => {
+    if (typeof v !== 'string' || document.getElementById('lightbox')) return;
+    const b = document.createElement('button'), im = new Image();
+    b.id = 'lightbox'; b.type = 'button'; b.setAttribute('aria-label', 'Close photo'); im.src = v; im.alt = ''; b.appendChild(im);
+    b.addEventListener('click', () => b.remove()); b.addEventListener('keydown', e => { if (e.key === 'Escape') b.remove(); });
+    document.body.appendChild(b); b.focus();
+  }).catch(() => {});
+}
+
+/* ---------- files: backup, share copy, restore ---------- */
+function download(name, text, type){
+  const url = URL.createObjectURL(new Blob([text], { type })), a = document.createElement('a');
+  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+const countText = n => n + (n === 1 ? ' entry' : ' entries');
+// The private backup: the whole journal, Memory included, and every photo it points at.
+// The journal is copied first, in one step, so the file is one consistent moment even though reading photos takes time.
+async function backup(){
+  if (busy) return;
+  const taken = store, snap = JSON.stringify(store), n = store.sessions.length, wasDirty = dirty, ids = [];
+  store.sessions.forEach(s => s.photos.forEach(p => { if (!ids.includes(p.id)) ids.push(p.id); }));
+  const photos = {}; let missing = 0;
+  for (const id of ids) {
+    let v; try { v = await pGet(id); } catch (e) {}
+    if (typeof v === 'string') photos[id] = v; else missing++;
+  }
+  const at = new Date().toISOString(), np = ids.length - missing, pt = k => k + (k === 1 ? ' photo' : ' photos');
+  download('cigar-journal-backup-' + (missing ? 'INCOMPLETE-' : '') + today() + '.json',
+    '{"kind":"cigar-journal-backup","v":1,"exportedAt":' + JSON.stringify(at) + ',"journal":' + snap + ',"photos":' + JSON.stringify(photos) + '}', 'application/json');
+  // An incomplete file does not count as the latest backup, and neither does a file of a journal that a restore has since replaced.
+  let current = false;                                   // nothing was added or changed, here or in another tab, while the photos were read
+  try { current = store === taken && JSON.stringify(store) === snap && mode !== 'stale' && (mode !== 'ok' || localStorage.getItem(KEY) === lastRaw); } catch (e) {}
+  if (!missing && current) { try { localStorage.setItem(BKEY, at); } catch (e) {} }
+  toolMsg = (missing ? 'Backup file made, but it is NOT complete: ' + pt(missing) + ' could not be found in this browser. It has ' + countText(n) + (np ? ' and ' + pt(np) : '') + '.'
+      : 'Backup file made with ' + countText(n) + (np ? ' and ' + pt(np) : '') + '.') + ' It holds everything in the entries, Memory included: keep it private.' +
+    (wasDirty ? ' The last change on this screen is in the file but is still not saved in this browser.' : '');
+  if (view === 'list' && mode !== 'stale' && !busy) render(true);
+}
+// The share copy: one row per smoke for a spreadsheet. Memory and photos are never in it.
+function csvCell(v){
+  let t = String(v == null ? '' : v);
+  if (/^\s*[=+\-@]/.test(t)) t = "'" + t;                 // a spreadsheet must not read a note as a formula, with or without spaces in front
+  return /[",\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+}
+function shareCSV(){
+  const L = TPL.A.lines;
+  const head = ['No.','Date','Start','End','Minutes','Brand','Blender or maker','Brand 1st','Line','Vitola','Length','Ring gauge','Wrapper','Binder','Filler','Country','Factory','RH%','Cut','Stored for',
+    'Shop','Place','Cost','Currency','Equivalent','Equivalent currency','RRP','Box','Box bought','Box date','Online score','Pairing','Buy again','Strength']
+    .concat(L.map(l => l[0] + ' score'), ['Total'], L.map(l => l[0] + ' comment'), ['Notes','Status']);
+  const rows = ordered().map(s => {
+    const st = scoreState(s), bx = boxOf(s), m = durMin(s);
+    return [s.no, s.date, s.start, s.end, m == null ? '' : m, s.brand, s.blender, s.brandFirst ? 'yes' : '', s.line, s.vitola, s.length, s.ring, s.wrapper, s.binder, s.filler, s.country, s.factory, rhText(s), s.cut, storedText(s),
+      s.shop, s.place, s.cost, s.currency, s.eqCost, s.eqCurrency, s.rrp, bx ? boxName(bx) : '', bx ? bx.bought : '', bx ? bx.boxDate : '', onlineText(s),
+      s.pairings.map(p => p.text.trim()).filter(Boolean).join('; '), ['Y','N','Box'].filter(k => s.buy[k]).join(' + '), strengthText(s)]
+      .concat(s.scores.map(x => x.v.trim()), [st.complete ? st.total : ''], s.scores.map(x => x.c), [s.notes, s.sample ? 'sample' : s.status === 'open' ? 'in progress' : 'finished']);
+  });
+  download('cigar-journal-share-' + today() + '.csv', '﻿' + [head].concat(rows).map(row => row.map(csvCell).join(',')).join('\r\n') + '\r\n', 'text/csv');
+}
+// Restore reads a backup file, checks it the same way saved data is checked, and asks before replacing anything.
+// A photo reference survives only if the file holds a picture for it that this browser can open; the rest are counted.
+async function pickRestore(file){
+  const gen = ++pickGen;
+  toolMsg = ''; pending = null;
+  let found = null;
+  try {
+    const o = JSON.parse(await file.text());
+    if (!o || typeof o !== 'object' || o.kind !== 'cigar-journal-backup' || o.v !== 1) throw new Error('kind');
+    const data = normStore(o.journal); if (!data) throw new Error('journal');
+    if (!normStore(JSON.parse(JSON.stringify(data)))) throw new Error('reopen');   // what would be saved must be something this page can read back
+    const from = (o.photos && typeof o.photos === 'object' && !Array.isArray(o.photos)) ? o.photos : {}, photos = new Map();
+    let missing = 0;
+    for (const s of data.sessions) {
+      const kept = [];
+      for (const ph of s.photos) {
+        const v = Object.prototype.hasOwnProperty.call(from, ph.id) ? from[ph.id] : null;
+        if (typeof v === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v) && await decodes(v)) { photos.set(ph, v); kept.push(ph); }
+        else missing++;
+      }
+      s.photos = kept;
+    }
+    found = { data, photos, missing, name: file.name || 'backup', at: typeof o.exportedAt === 'string' ? new Date(o.exportedAt) : null };
+  } catch (e) {}
+  if (gen !== pickGen || busy) return;                     // another file was chosen, or the question was left, while this one was being read
+  if (found) pending = found; else toolMsg = 'That file is not a Cigar Journal backup, or it is damaged. Nothing was changed.';
+  if (view === 'list' && mode === 'ok') render(true); else pending = null;
+}
+const asideKeys = () => { try { return Object.keys(localStorage).filter(k => k.startsWith(ASIDE + '.')); } catch (e) { return []; } };
+const dropKey = k => { try { localStorage.removeItem(k); return localStorage.getItem(k) === null; } catch (e) { return false; } };   // true only when the key is really gone
+const photoIds = d => { const out = new Set(); (d && Array.isArray(d.sessions) ? d.sessions : []).forEach(x => (x && Array.isArray(x.photos) ? x.photos : []).forEach(p => { if (p && typeof p.id === 'string') out.add(p.id); })); return out; };
+const rawIds = raw => { try { return photoIds(JSON.parse(raw)); } catch (e) { return null; } };
+async function doRestore(){
+  const p = pending; pending = null; pickGen++; if (!p || mode !== 'ok' || busy) return;
+  busy = true; app.inert = true; toolMsg = 'Restoring…'; render(true);
+  const base = lastRaw, old = store, wasDirty = dirty, staged = [], reclaim = [];
+  let msg = '', done = false, key = '';
+  try {
+    try {                                                  // each photo under a new id that only this restore knows
+      for (const s of p.data.sessions) for (const ph of s.photos) { const id = uid(); await pPut(id, p.photos.get(ph)); staged.push(id); ph.id = id; }
+    } catch (e) { msg = 'The photos in the backup could not be stored in this browser, so nothing was changed.'; }
+    if (!msg && mode === 'ok') external();                 // look at storage before touching anything, the spare copy included
+    if (!msg && mode === 'ok' && lastRaw !== base) msg = 'The journal changed while the backup was being read, so nothing was replaced.';
+    if (!msg && mode === 'ok') {
+      const before = asideKeys();
+      let aside = false;
+      // The spare copy is the journal as this tab has it: if the last save was refused, that is more than storage holds.
+      let spare = base;
+      if (wasDirty) { try { spare = JSON.stringify(old); } catch (e) {} }
+      try {
+        do { key = ASIDE + '.' + uid(); } while (localStorage.getItem(key) !== null);
+        if (spare !== null) { localStorage.setItem(key, spare); aside = true; }
+      } catch (e) {}
+      store = p.data;
+      let ok = save();
+      if (!ok && mode === 'ok' && aside) { if (dropKey(key)) aside = false; ok = save(); }   // no room for both: give up the spare copy, not the restore
+      if (ok) {
+        done = true;
+        // One spare copy is kept: the journal this restore replaced. Photos that only an older, now discarded spare
+        // (or, when no spare could be kept, the replaced journal) pointed at have no use left and are removed.
+        const keep = photoIds(store), gone = new Set();
+        let sure = true;
+        if (aside) { photoIds(old).forEach(i => keep.add(i)); const b = rawIds(base); if (b) b.forEach(i => keep.add(i)); else sure = false; }
+        else photoIds(old).forEach(i => gone.add(i));
+        before.forEach(k => {
+          let raw = null; try { raw = localStorage.getItem(k); } catch (e) {}
+          const ids = raw === null ? null : rawIds(raw);
+          if (dropKey(k) && ids) ids.forEach(i => gone.add(i));   // its photos go only if the spare itself is really gone
+        });
+        if (sure) gone.forEach(i => { if (!keep.has(i)) reclaim.push(i); });
+        msg = 'Restored ' + countText(store.sessions.length) + ' from the backup.' + (aside ? ' The journal that was here before is kept aside in this browser.' : '');
+      } else {
+        store = old; dropKey(key);
+        if (mode === 'ok') { dirty = wasDirty; msg = 'The backup could not be saved in this browser (storage may be full). Nothing was changed.'; }
+      }
+    }
+  } catch (e) {                                            // anything unexpected: put the journal back as it was
+    if (!done) { store = old; if (key) dropKey(key); if (mode === 'ok') { dirty = wasDirty; msg = 'The backup could not be restored. Nothing was changed.'; } }
+  } finally {
+    for (const id of (done ? reclaim : staged)) await pDel(id);   // staged ids were never in any journal, so nobody else can be using them
+    busy = false; app.inert = false;
+  }
+  toolMsg = msg;
+  if (mode === 'stale') { staleShown = false; return settle(); }
+  view = 'list'; curId = null; mark(); render(false);
+}
+function backupLine(){
+  let at = null; try { at = localStorage.getItem(BKEY); } catch (e) {}
+  const d = at ? new Date(at) : null;
+  return d && !isNaN(d) ? 'Last backup made from this browser: ' + d.toLocaleString('en-AU', { weekday:'short', day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit' }) + '.'
+    : 'No backup has been made from this browser yet.';
+}
+function toolsHTML(){
+  if (mode === 'unreadable' || mode === 'stale') return '';
+  let h = '';
+  if (pending) h += '<div class="warn" role="alert" style="margin-top:14px">Replace the ' + countText(store.sessions.length) + ' in this browser with the ' + countText(pending.data.sessions.length) +
+    ' in the backup “' + esc(pending.name) + '”' + (pending.at && !isNaN(pending.at) ? ', made ' + esc(pending.at.toLocaleDateString('en-AU', { day:'numeric', month:'short', year:'numeric' })) : '') +
+    '? Anything here that is not in the backup will be gone.' +
+    (pending.missing ? ' ' + pending.missing + (pending.missing > 1 ? ' photos are' : ' photo is') + ' missing from the backup or cannot be opened; the entries will come back without ' + (pending.missing > 1 ? 'them.' : 'it.') : '') + '<div><button type="button" class="small danger" data-act="restoreYes">Replace</button><button type="button" class="small" data-act="restoreNo">Cancel</button></div></div>';
+  h += '<div class="tools"><button type="button" class="quiet" data-act="backup">Back up</button><button type="button" class="quiet" data-act="share">Share copy</button>' +
+    (mode === 'ok' ? '<label class="filebtn"><input type="file" accept=".json,application/json" data-file="restore">Restore…</label>' : '') + '</div>' +
+    '<p class="hint" id="toolmsg" role="status">' + esc(toolMsg || backupLine()) + '</p>' +
+    '<p class="hint">Prototype. Entries are kept in this browser on this device only. “Back up” saves a private file with everything in it, Memory and photos included. “Share copy” is a spreadsheet file that leaves Memory and photos out.</p>';
+  return h;
+}
+function askPersist(){ try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) {} }
+// The address remembers which entry is open, so a reload (or a phone that dropped the page while locked) comes back to it.
+function mark(){
+  try { history.replaceState(null, '', (view === 'list' || !curId) ? location.pathname + location.search : '#' + view + '=' + encodeURIComponent(curId)); } catch (e) {}
+}
+function resume(){
+  const m = /^#(edit|read)=(.+)$/.exec(location.hash || ''); if (!m || mode !== 'ok') return;
+  let id = null; try { id = decodeURIComponent(m[2]); } catch (e) {}
+  if (store.sessions.some(s => s.id === id)) { view = m[1]; curId = id; }
 }
 
 /* ---------- shared pieces ---------- */
@@ -396,7 +751,7 @@ function bannerHTML(){
     '<button type="button" class="small" data-act="reload">Reload this tab</button>');
   else if (mode === 'unreadable') h += box('The journal saved in this browser could not be read. Nothing will be saved over it. ' +
     'You can start a new journal; the unreadable data is kept in this browser under a separate name.',
-    '<button type="button" class="small" data-act="fresh">Start a new journal</button>');
+    '<button type="button" class="small" data-act="rawcopy">Save a copy of the unreadable data</button><button type="button" class="small" data-act="fresh">Start a new journal</button>');
   else if (mode === 'nostorage') h += box('This browser is not letting the page read or save its data (private browsing can cause this). Anything entered now will be lost when the page closes.');
   else if (dirty) h += box('The last change could not be saved (storage may be full). It is only on this screen for now.',
     '<button type="button" class="small" data-act="retry">Try again</button>');
@@ -413,7 +768,8 @@ function paint(){
 }
 function buyHTML(s, ro){
   return '<span class="cap" style="margin:0 0 4px">Buy again?</span><div class="buyboxes">' +
-    ['Y','N','Box'].map(k => '<button type="button" class="bx' + (s.buy[k] ? ' on' : '') + '" data-act="buy" data-k="' + k + '" aria-pressed="' + !!s.buy[k] + '"' + (ro ? ' disabled' : '') + '>' + k + '</button>').join('') + '</div>';
+    ['Y','N','Box'].map(k => '<button type="button" class="bx' + (s.buy[k] ? ' on' : '') + '" data-act="buy" data-k="' + k + '" aria-pressed="' + !!s.buy[k] + '"' + (ro ? ' disabled' : '') + '>' + k + '</button>').join('') + '</div>' +
+    '<div class="hint" style="margin-top:4px">Y: a single again. Box: a box.</div>';
 }
 function strengthHTML(s, ro){
   const L = TPL[s.template].strength;
@@ -472,7 +828,7 @@ function vList(){
     '<div class="cell" style="margin-bottom:10px"><input id="q" type="search" placeholder="Find a cigar, wrapper, shop, flavour…" value="' + esc(filter) + '" aria-label="Find a past smoke"></div>' +
     '<div class="scroll"><table><thead><tr><th>Country</th><th class="n">Online</th><th class="n">My score</th><th>Cigar + Descriptor</th><th class="n">No.</th><th class="n">Vitola</th><th class="n">AUD</th><th class="n">USD</th></tr></thead>' +
     '<tbody id="rows">' + rowsHTML() + '</tbody></table></div>' +
-    '<p class="hint" style="margin-top:14px">Prototype. Entries are kept in this browser on this device only; there is no backup or export yet.</p>';
+    toolsHTML();
 }
 
 /* ---------- edit (the review page, in his order) ---------- */
@@ -505,18 +861,25 @@ function vEdit(s){
   let h = topBar('<span class="tag' + (s.status === 'open' ? ' open' : '') + '">' + (s.status === 'open' ? 'in progress' : 'finished') + '</span>');
 
   h += '<section class="card"><div class="grid3">' +
-    cell('brand', 'Brand', s) + cell('line', 'Line', s) +
+    '<div class="cell">' + inp('brand', s) + '<label for="f-brand">Brand</label>' +
+      '<div class="inline sub"><div class="grow">' + inp('blender', s, 'Blender or maker', 'aria-label="Blender or maker"') + '</div>' +
+      '<button type="button" class="small quiet tog' + (s.brandFirst ? ' on' : '') + '" data-act="brandFirst" aria-pressed="' + !!s.brandFirst + '">Brand 1st</button></div></div>' +
+    cell('line', 'Line', s) +
     '<div class="cell"><div class="inline"><div class="grow">' + inp('vitola', s, 'Robusto') + '</div><div class="w4">' + inp('length', s, '5 1/4', 'aria-label="Length in inches"') + '</div><span class="x">×</span><div class="w3">' + inp('ring', s, '50', 'inputmode="numeric" aria-label="Ring gauge"') + '</div></div><label for="f-vitola">Vitola</label></div>' +
     cell('wrapper', 'Wrapper', s, 'Ecu. Ct Shade') + cell('binder', 'Binder', s) + cell('filler', 'Filler', s) +
     cell('country', 'Country', s, 'Nic.') + cell('factory', 'Factory', s) +
-    '<div class="cell"><div class="inline"><div class="w4' + (rhBad(s) ? ' bad' : '') + '" id="rhwrap">' + inp('rh', s, '62', 'inputmode="decimal" aria-label="RH percent" aria-describedby="rhhint"') + '</div><div class="grow">' + inp('cut', s, 'Straight', 'aria-label="Cut"') + '</div><div class="grow">' + inp('stored', s, '<2wk', 'aria-label="Stored for"') + '</div></div><label for="f-rh">RH%, Cut, Stored for</label>' +
-      '<div class="hint" id="rhhint" aria-live="polite">' + (rhBad(s) ? 'RH is a number from 0 to 100, one decimal at most.' : '') + '</div></div>' +
+    '<div class="cell"><div class="inline"><div class="w4' + (rhBad(s) ? ' bad' : '') + '" id="rhwrap">' + inp('rh', s, '62', 'inputmode="decimal" aria-label="RH percent" aria-describedby="rhhint"') + '</div><div class="grow">' + inp('cut', s, 'Straight', 'aria-label="Cut"') + '</div></div>' +
+      '<div class="inline"><button type="button" class="small quiet tog' + (s.storedLt ? ' on' : '') + '" data-act="storedLt" aria-pressed="' + !!s.storedLt + '" aria-label="Stored for less than">&lt;</button>' +
+      '<div class="w3' + (storedBad(s) ? ' bad' : '') + '" id="stwrap">' + inp('storedN', s, '2', 'inputmode="decimal" aria-label="Stored for, number" aria-describedby="rhhint"') + '</div>' +
+      '<div class="grow"><select data-f="storedU" id="f-storedU" aria-label="Stored for, unit">' + UNITS.map(u => '<option value="' + u + '"' + (s.storedU === u ? ' selected' : '') + '>' + (u || 'unit') + '</option>').join('') + '</select></div></div>' +
+      '<label for="f-rh">RH%, Cut, Stored for</label>' + (s.stored ? '<div class="hint">Written earlier as “' + esc(s.stored) + '”</div>' : '') +
+      '<div class="hint" id="rhhint" aria-live="polite">' + esc(headHint(s)) + '</div></div>' +
 
     '<div class="cell"><div class="inline"><div class="grow">' + inp('shop', s, 'Shop', 'aria-label="Shop"') + '</div><div class="grow">' + inp('place', s, 'Place', 'aria-label="Shop place"') + '</div></div>' +
       '<div class="inline"><div class="grow">' + inp('cost', s, 'Cost', 'inputmode="decimal" aria-label="Cost"') + '</div><div class="w5">' + inp('currency', s, 'AUD', 'autocapitalize="characters" aria-label="Currency"') + '</div></div>' +
       '<div class="inline"><div class="grow">' + inp('eqCost', s, 'Same in', 'inputmode="decimal" aria-label="Equivalent amount"') + '</div><div class="w5">' + inp('eqCurrency', s, 'AUD', 'autocapitalize="characters" aria-label="Equivalent currency"') + '</div></div>' +
       '<div class="inline"><div class="grow">' + inp('rrp', s, 'RRP (optional)', 'aria-label="RRP"') + '</div></div>' +
-      '<label for="f-shop">From, Cost</label></div>' +
+      '<label for="f-shop">From, Cost</label><div id="box" class="sub">' + boxHTML(s) + '</div></div>' +
 
     '<div class="cell">' + inp('date', s, '', 'type="date" aria-label="Date"') +
       '<div class="inline"><span class="x tl">Start</span><div class="grow">' + inp('start', s, '', 'type="time" aria-label="Start time"') + '</div><button type="button" class="small quiet" data-act="startNow" aria-label="Set start time to now">Now</button></div>' +
@@ -529,9 +892,10 @@ function vEdit(s){
   h += '<section class="card"><div class="two">' +
     '<div><h2><label for="f-notes">Notes</label></h2><textarea data-f="notes" id="f-notes" placeholder="About the cigar or the brand">\n' + esc(s.notes) + '</textarea></div>' +
     '<div><h2><label for="f-memory">Memory</label></h2><textarea data-f="memory" id="f-memory" placeholder="Where, who with, what was happening">\n' + esc(s.memory) + '</textarea></div>' +
-    '</div></section>';
+    '</div><p class="hint" style="margin:8px 0 0">Memory is never in the share copy. To dictate, use the microphone key on the phone keyboard.</p></section>';
 
   h += '<section class="card"><div class="boxrow"><div class="pairbox" id="pairs">' + pairsHTML(s) + '</div><div class="buy" id="buy">' + buyHTML(s) + '</div></div></section>';
+  h += '<section class="card" id="photos">' + photosHTML(s) + '</section>';
 
   h += '<section class="card">' + t.lines.map(([lab, max], i) =>
     '<div class="line' + (lineBad(s, i) ? ' bad' : '') + '" id="ln-' + i + '"><div class="lab">' + esc(lab) + '</div>' +
@@ -554,13 +918,15 @@ function vRead(s){
   const pairs = s.pairings.filter(p => p.text.trim());
   let h = topBar('<span class="tag' + (s.status === 'open' ? ' open' : '') + '">' + (s.status === 'open' ? 'in progress' : 'finished') + '</span>' + (s.sample ? '<span class="tag">sample</span>' : ''));
   h += '<div class="ro"><section class="card"><div class="grid3">' +
-    rc(s.brand, 'Brand') + rc(s.line, 'Line') + rc([s.vitola, sizeText(s)].filter(Boolean).join(', '), 'Vitola') +
+    '<div class="cell"><div class="v">' + (esc(s.brand) || '&nbsp;') + (s.blender.trim() ? ' <span class="hint">' + esc(s.blender.trim()) + '</span>' : '') +
+      (s.brandFirst ? ' <span class="tag">brand 1st</span>' : '') + '</div><span class="cap">Brand</span></div>' + rc(s.line, 'Line') + rc([s.vitola, sizeText(s)].filter(Boolean).join(', '), 'Vitola') +
     rc(s.wrapper, 'Wrapper') + rc(s.binder, 'Binder') + rc(s.filler, 'Filler') +
-    rc(s.country, 'Country') + rc(s.factory, 'Factory') + rc([rhText(s) || '—', s.cut || '—', s.stored || '—'].join(', '), 'RH%, Cut, Stored for') +
-    rc(cost, 'From, Cost') + rc(when, 'Date, Duration') + rc(onlineText(s), 'Online score') + '</div></section>' +
+    rc(s.country, 'Country') + rc(s.factory, 'Factory') + rc([rhText(s) || '—', s.cut || '—', storedText(s) || '—'].join(', '), 'RH%, Cut, Stored for') +
+    rc([cost, boxText(s)].filter(Boolean).join('; '), 'From, Cost') + rc(when, 'Date, Duration') + rc(onlineText(s), 'Online score') + '</div></section>' +
     '<section class="card"><div class="two"><div><h2>Notes</h2><p>' + (esc(s.notes) || '—') + '</p></div><div><h2>Memory</h2><p>' + (esc(s.memory) || '—') + '</p></div></div></section>' +
     '<section class="card"><div class="boxrow"><div class="pairbox"><span class="cap" style="margin:0 0 4px">Pairing</span>' +
       (pairs.length ? pairs.map(p => '<p>' + esc(p.text) + (p.mark ? ' <span style="color:var(--ok)" aria-label="ticked">✓</span>' : '') + '</p>').join('') : '<p>—</p>') + '</div><div class="buy">' + buyHTML(s, true) + '</div></div></section>' +
+    (s.photos.length ? '<section class="card">' + photosHTML(s, true) + '</section>' : '') +
     '<section class="card">' + t.lines.map(([lab, max], i) =>
       '<div class="line"><div class="lab">' + esc(lab) + '</div><div class="sc">' + (s.scores[i].v.trim() === '' ? '–' : esc(s.scores[i].v.trim())) + '/' + max + '</div><div><p style="margin:0">' + esc(s.scores[i].c) + '</p></div></div>').join('') +
       '<div style="margin-top:14px">' + strengthHTML(s, true) + '</div>' +
@@ -577,23 +943,29 @@ function render(keepScroll){
   app.innerHTML = view === 'edit' ? vEdit(s) : view === 'read' ? vRead(s) : vList();
   if (mode === 'stale') {                                // read-only: everything except the banner is switched off
     Array.from(app.children).forEach(el => { if (!el.classList.contains('top') && el.id !== 'banner') { el.inert = true; el.setAttribute('aria-disabled', 'true'); } });
-    app.querySelectorAll('input,textarea,button:not([data-act="reload"])').forEach(el => { el.disabled = true; });
+    app.querySelectorAll('input,textarea,select,button:not([data-act="reload"])').forEach(el => { el.disabled = true; });
   }
   app.querySelectorAll('textarea.cm').forEach(fit);
   window.scrollTo(0, keepScroll ? y : 0);
+  hydrate();
 }
-function go(v, id){ view = v; if (id !== undefined) curId = id; confirmDel = false; strMsg = ''; note = ''; barMsg = ''; render(false); }
+function go(v, id){
+  view = v; if (id !== undefined) curId = id;
+  confirmDel = false; confirmBox = false; confirmPh = ''; strMsg = ''; note = ''; barMsg = ''; phMsg = ''; toolMsg = ''; pending = null; pickGen++;
+  mark(); render(false);
+}
 function part(id, html){ const el = document.getElementById(id); if (el) el.innerHTML = html; return el; }
 function refresh(s){
   const set = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
   set('dur', durText(durMin(s))); set('total', totalText(s)); set('tothint', totalHint(s));
   TPL[s.template].lines.forEach((_, i) => { const el = document.getElementById('ln-' + i); if (el) el.classList.toggle('bad', lineBad(s, i)); });
   const rw = document.getElementById('rhwrap'); if (rw) rw.classList.toggle('bad', rhBad(s));
-  set('rhhint', rhBad(s) ? 'RH is a number from 0 to 100, one decimal at most.' : '');
+  const sw = document.getElementById('stwrap'); if (sw) sw.classList.toggle('bad', storedBad(s));
+  set('rhhint', headHint(s));
 }
 
 function onInput(e){
-  if (mode === 'stale') return;
+  if (mode === 'stale' || busy) return;
   const t = e.target, d = t.dataset;
   if (view === 'list') { if (t.id === 'q') { filter = t.value; part('rows', rowsHTML()); } return; }
   const s = cur(); if (view !== 'edit' || !s) return;
@@ -602,6 +974,24 @@ function onInput(e){
   else if (d.sc != null) { s.scores[+d.sc].c = t.value; fit(t); }
   else if (d.on) { const [i, k] = d.on.split('.'); s.online[+i][k] = t.value; }
   else if (d.pt != null) s.pairings[+d.pt].text = t.value;
+  else if (d.pl != null) { if (!s.photos[+d.pl]) return; s.photos[+d.pl].label = t.value; }
+  else if (d.bx) {
+    const bx = boxOf(s); if (!bx || !BOXF.includes(d.bx)) return;
+    bx[d.bx] = t.value;
+    if (d.bx === 'label') { const o = app.querySelector('#f-box option:checked'); if (o) o.textContent = boxName(bx); }
+  }
+  else if (d.box) {
+    const fresh = t.value === '+';
+    if (fresh) {
+      const bx = { id: uid(), label: [s.brand, s.line, s.vitola].map(x => (x || '').trim()).filter(Boolean).join(' '), shop: [s.shop, s.place].map(x => (x || '').trim()).filter(Boolean).join(', '), bought: '', boxDate: '' };
+      store.boxes.push(bx); s.boxId = bx.id;
+    } else s.boxId = t.value;
+    confirmBox = false; note = ''; touch(s);
+    if (mode === 'stale') return;
+    part('box', boxHTML(s));
+    if (fresh) { const el = app.querySelector('[data-bx="label"]'); if (el) el.focus(); }
+    return;
+  }
   else return;
   note = '';
   if (barMsg) { barMsg = ''; part('bar', barHTML(s)); }
@@ -611,6 +1001,7 @@ function onInput(e){
 function onClick(e){
   const b = e.target.closest('[data-act]'); if (!b || b.disabled) return;
   const a = b.dataset.act;
+  if (busy) return;
   if (mode === 'stale') { if (a === 'reload') location.reload(); return; }
   const s = cur();
   note = '';
@@ -625,7 +1016,7 @@ function onClick(e){
         try { localStorage.setItem(KEY + '.unreadable.' + Date.now(), r.raw); kept = true; } catch (err) {}
         if (!kept) { note = 'The unreadable data could not be copied aside, so it has been left alone and nothing was changed.'; return paint(); }
       }
-      store = { v: 1, sessions: [], seeded: true, lastNo: 0 }; lastRaw = r.raw; mode = 'ok';
+      store = { v: 1, sessions: [], boxes: [], seeded: true, lastNo: 0 }; lastRaw = r.raw; mode = 'ok';
       if (!save()) { if (mode === 'ok') { mode = 'unreadable'; note = 'A new journal could not be started because the browser refused to save.'; } return render(false); }
     }
     mode = 'ok'; dirty = false; return go('list', null);
@@ -633,11 +1024,19 @@ function onClick(e){
   if (a === 'retry') { save(); if (mode === 'ok' && view !== 'edit') render(true); return; }
   if (a === 'new') {
     if (mode === 'unreadable') return;
+    if (!Number.isSafeInteger(highNo(store) + 1)) { note = 'A new entry cannot be numbered: the entry numbers have run out.'; return paint(); }
     const n = blank(); n.no = nextNo(store); store.sessions.push(n);
     save();
     if (mode === 'stale') { store.sessions.pop(); return; }   // nothing was written: take the new entry back out
+    askPersist();
     return go('edit', n.id);
   }
+  if (a === 'rawcopy') { const rr = readStore(); if (rr.state === 'unreadable') download('cigar-journal-unreadable-' + today() + '.txt', rr.raw, 'text/plain'); return; }
+  if (a === 'backup') { backup(); return; }
+  if (a === 'share') { shareCSV(); toolMsg = 'Share copy made. Memory and photos are not in it.'; if (view === 'list') render(true); return; }
+  if (a === 'restoreNo') { pending = null; pickGen++; return render(true); }
+  if (a === 'restoreYes') { doRestore(); return; }
+  if (a === 'zoom') { zoom(b.dataset.pid); return; }
   if (a === 'open') return go('read', b.dataset.id);
   if (a === 'back') return go('list');
   if (!s) return;
@@ -645,10 +1044,10 @@ function onClick(e){
   if (a === 'finish' || a === 'view') {
     if (view !== 'edit') return;
     const badLine = TPL[s.template].lines.findIndex((_, i) => lineBad(s, i));
-    if (badLine >= 0 || rhBad(s)) {            // say so beside the button, and take him to the field
-      barMsg = badLine >= 0 ? 'Check the flagged score first.' : 'Check the RH% first.';
+    if (badLine >= 0 || rhBad(s) || storedBad(s)) {            // say so beside the button, and take him to the field
+      barMsg = badLine >= 0 ? 'Check the flagged score first.' : rhBad(s) ? 'Check the RH% first.' : 'Check “Stored for” first.';
       part('bar', barHTML(s));
-      const el = badLine >= 0 ? app.querySelector('[data-sv="' + badLine + '"]') : document.getElementById('f-rh');
+      const el = badLine >= 0 ? app.querySelector('[data-sv="' + badLine + '"]') : document.getElementById(rhBad(s) ? 'f-rh' : 'f-storedN');
       if (el) { el.focus(); el.scrollIntoView({ block: 'center' }); }
       return;
     }
@@ -663,7 +1062,7 @@ function onClick(e){
   if (a === 'delYes') {
     const at = store.sessions.indexOf(s);
     store.sessions.splice(at, 1);
-    if (save()) return go('list', null);
+    if (save()) { s.photos.forEach(p => { dropPhoto(p.id); }); return go('list', null); }
     store.sessions.splice(at, 0, s);           // the delete did not reach storage: the entry stays, with any unsaved edits
     if (mode === 'stale') return;
     confirmDel = false; note = 'The entry could not be deleted because the browser refused to save. It is still here.';
@@ -672,6 +1071,30 @@ function onClick(e){
   if (view !== 'edit') return;
   const i = +b.dataset.i;
   let focus = null;
+  if (a === 'brandFirst' || a === 'storedLt') {
+    s[a] = !s[a]; touch(s); b.classList.toggle('on', s[a]); b.setAttribute('aria-pressed', String(s[a])); refresh(s); return;
+  }
+  if (a === 'rmPhoto') {
+    const p = s.photos[i]; if (!p) return;
+    if (confirmPh !== p.id) confirmPh = p.id;
+    else {
+      confirmPh = ''; s.photos.splice(i, 1);
+      if (touch(s)) dropPhoto(p.id);                         // deleted only once the journal no longer points at it
+      else if (mode !== 'ok') s.photos.splice(i, 0, p);
+    }
+    return paintPhotos(s);
+  }
+  if (a === 'delBox') {
+    const bx = boxOf(s); if (!bx || store.sessions.some(x => x !== s && x.boxId === bx.id)) return;
+    if (!confirmBox) confirmBox = true;
+    else {
+      confirmBox = false; const at = store.boxes.indexOf(bx);
+      store.boxes.splice(at, 1); s.boxId = '';
+      if (!touch(s) && mode !== 'ok') { store.boxes.splice(at, 0, bx); s.boxId = bx.id; }
+    }
+    if (mode !== 'stale') part('box', boxHTML(s));
+    return;
+  }
   if (a === 'startNow' || a === 'endNow') {
     const f = a === 'startNow' ? 'start' : 'end'; s[f] = nowHM();
     const el = document.getElementById('f-' + f); if (el) el.value = s[f];
@@ -693,12 +1116,20 @@ function onClick(e){
 }
 app.addEventListener('input', e => { onInput(e); settle(); });
 app.addEventListener('click', e => { onClick(e); settle(); });
+app.addEventListener('change', e => {
+  const t = e.target; if (!t.dataset || !t.dataset.file || mode === 'stale' || busy) return;
+  const files = Array.from(t.files || []); t.value = '';
+  if (!files.length) return;
+  if (t.dataset.file === 'photo') { const s = cur(); if (view === 'edit' && s) addPhotos(s, files); }
+  else if (t.dataset.file === 'restore' && mode === 'ok') pickRestore(files[0]);
+});
 
 window.addEventListener('resize', () => { app.querySelectorAll('textarea.cm').forEach(fit); });
 window.addEventListener('storage', e => { if (e.key === KEY || e.key === null) external(); });
 window.addEventListener('beforeunload', e => { if ((mode === 'ok' && dirty) || (mode === 'nostorage' && volatile)) { e.preventDefault(); e.returnValue = ''; } });
 
 load();
+resume();
 render(false);
 })();
 </script>
